@@ -1,0 +1,78 @@
+version: "3"
+
+tasks:
+  db:
+    desc: Start PostgreSQL and wait until it is ready
+    cmds:
+      - docker compose up --detach --wait postgres
+  dev:
+    desc: Start the Go server and the SvelteKit dev server with hot reload
+    vars:
+      APP_PORT:
+        sh: go run ./cmd/devport {{if .APP_PORT}}-port '{{.APP_PORT}}'{{else}}-start 8090{{end}}
+      DEV_PORT:
+        sh: go run ./cmd/devport {{if .DEV_PORT}}-port '{{.DEV_PORT}}'{{else}}-start 5173{{end}}
+    deps: [db]
+    cmds:
+      - task: web:install
+      - 'echo "Local: http://localhost:{{.DEV_PORT}} (Go server: localhost:{{.APP_PORT}})"'
+      - task: dev:run
+        vars:
+          APP_PORT: '{{.APP_PORT}}'
+          DEV_PORT: '{{.DEV_PORT}}'
+
+  dev:run:
+    internal: true
+    deps:
+      - task: dev:server
+        vars:
+          APP_PORT: '{{.APP_PORT}}'
+          DEV_PORT: '{{.DEV_PORT}}'
+      - task: dev:web
+        vars:
+          APP_PORT: '{{.APP_PORT}}'
+          DEV_PORT: '{{.DEV_PORT}}'
+
+  # Emails and OAuth link to the Vite origin, which forwards the server paths
+  # to the Go server.
+  dev:server:
+    internal: true
+    requires:
+      vars: [APP_PORT, DEV_PORT]
+    env:
+      APP_URL: 'http://localhost:{{.DEV_PORT}}'
+      PORT: '{{.APP_PORT}}'
+    cmds:
+      - go run ./cmd/server
+
+  dev:web:
+    internal: true
+    requires:
+      vars: [APP_PORT, DEV_PORT]
+    dir: web
+    env:
+      GO_ORIGIN: 'http://localhost:{{.APP_PORT}}'
+    cmds:
+      - pnpm dev --port {{.DEV_PORT}} --strictPort
+
+  web:install:
+    internal: true
+    dir: web
+    status:
+      - test -d node_modules
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  build:
+    desc: Build the SvelteKit app and the server binary with the app embedded
+    cmds:
+      - pnpm --dir web install --frozen-lockfile
+      - pnpm --dir web build
+      - go build -o bin/server ./cmd/server
+
+  check:
+    desc: Check the SvelteKit app with svelte-check
+    deps: [web:install]
+    dir: web
+    cmds:
+      - pnpm check
