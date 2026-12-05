@@ -1,70 +1,93 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import { api, ApiError } from '#lib/api.js';
 	import AuthCard from '#lib/components/auth/auth-card.svelte';
+	import { createAppForm } from '#lib/components/ui/form/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import {
+		applyApiError,
+		clearApiErrors,
+		focusFirstInvalid,
+		setFieldError,
+		setFormError
+	} from '#lib/form-errors.js';
 	import { notifyFailure } from '#lib/notify.js';
 	import { roleHome } from '#lib/roles.js';
 	import { session } from '#lib/session.svelte.js';
 	import type { CookieSession } from '#lib/types.js';
 
-	let currentPassword = $state('');
-	let newPassword = $state('');
-	let message = $state('');
-	let pending = $state(false);
-	let currentInput = $state<HTMLInputElement | null>(null);
+	const order = ['current_password', 'new_password'] as const;
+	let busy = false;
+	const form = createAppForm(() => ({
+		defaultValues: { current_password: '', new_password: '' },
+		validators: {
+			onSubmit: ({ value }) => {
+				if (
+					value.current_password &&
+					value.new_password &&
+					value.new_password === value.current_password
+				) {
+					return {
+						fields: {
+							new_password: 'Choose a password that differs from the temporary password'
+						}
+					};
+				}
+			}
+		},
+		onSubmit: async ({ value }) => {
+			try {
+				await api.post<CookieSession>('/api/v1/account/password', { body: value });
+			} catch (cause) {
+				if (cause instanceof ApiError && cause.status === 401) {
+					setFieldError(
+						form,
+						'current_password',
+						cause.code === 'invalid_credentials'
+							? 'The temporary password is not correct'
+							: cause.message
+					);
+				} else if (cause instanceof ApiError && cause.status === 422) {
+					await applyApiError(
+						form,
+						cause,
+						order,
+						'Enter the temporary password and a new password',
+						'change-password-form'
+					);
+				} else if (cause instanceof ApiError && cause.status >= 500) {
+					setFormError(form, 'An error occurred. Please try again.');
+				} else {
+					notifyFailure(cause);
+				}
+				throw cause;
+			}
+			session.signedIn();
+			const account = await session.refresh();
+			await goto(roleHome(account?.user.role ?? ''));
+		}
+	}));
 
-	onMount(() => currentInput?.focus());
-
-	async function fail(text: string) {
-		message = text;
-		pending = false;
-		await tick();
-		currentInput?.focus();
-	}
+	onMount(() =>
+		document.querySelector<HTMLInputElement>('#change-password-form [name="current_password"]')?.focus()
+	);
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!currentPassword || !newPassword) {
-			await fail('Enter the temporary password and a new password');
+		if (busy) {
 			return;
 		}
-		if (newPassword.length < 12) {
-			await fail('The new password must contain at least 12 characters');
-			return;
-		}
-		if (newPassword === currentPassword) {
-			await fail('Choose a password that differs from the temporary password');
-			return;
-		}
-		pending = true;
+		busy = true;
+		clearApiErrors(form, order);
 		try {
-			await api.post<CookieSession>('/api/v1/account/password', {
-				body: { current_password: currentPassword, new_password: newPassword }
-			});
-		} catch (cause) {
-			if (cause instanceof ApiError && cause.status === 401) {
-				await fail(cause.code === 'invalid_credentials' ? 'The temporary password is not correct' : cause.message);
-				return;
-			}
-			if (cause instanceof ApiError && cause.status === 422) {
-				await fail(cause.fields.new_password ?? cause.fields.current_password ?? cause.message);
-				return;
-			}
-			if (cause instanceof ApiError && cause.status >= 500) {
-				await fail('An error occurred. Please try again.');
-				return;
-			}
-			pending = false;
-			notifyFailure(cause);
-			return;
+			await form.handleSubmit();
+		} catch {
+			// The error is displayed beside its field or on the form.
 		}
-		session.signedIn();
-		const account = await session.refresh();
-		await goto(roleHome(account?.user.role ?? ''));
+		await focusFirstInvalid(form, order, 'change-password-form');
+		busy = false;
 	}
 </script>
 
@@ -73,46 +96,72 @@
 	description="Replace the temporary password before opening the app"
 >
 	<Field.Group>
-		<form
-			id="change-password-form"
-			method="POST"
-			onsubmit={submit}
-			aria-busy={pending || undefined}
-			inert={pending}
-		>
-			<Field.Group>
-				<Field.Field>
-					<Field.Label for="current-password">Temporary password</Field.Label>
-					<Input
-						bind:ref={currentInput}
-						bind:value={currentPassword}
-						id="current-password"
-						name="current-password"
-						type="password"
-						autocomplete="current-password"
-						aria-invalid={message ? 'true' : 'false'}
-						aria-describedby={message ? 'change-password-error' : undefined}
-					/>
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="new-password">New password</Field.Label>
-					<Input
-						bind:value={newPassword}
-						id="new-password"
-						name="new-password"
-						type="password"
-						placeholder="At least 12 characters"
-						autocomplete="new-password"
-						aria-invalid={message ? 'true' : 'false'}
-						aria-describedby={message ? 'change-password-error' : undefined}
-					/>
-					{#if message}
-						<Field.Error id="change-password-error">{message}</Field.Error>
-					{/if}
-				</Field.Field>
-				<Button type="submit" class="w-full">Save password</Button>
-			</Field.Group>
-		</form>
+		<form.Subscribe selector={(state) => state.isSubmitting}>
+			{#snippet children(submitting)}
+				<form
+					id="change-password-form"
+					method="POST"
+					novalidate
+					onsubmit={submit}
+					aria-busy={submitting || undefined}
+					inert={submitting}
+				>
+					<Field.Group>
+						<form.AppField
+							name="current_password"
+							validators={{
+								onSubmit: ({ value }) =>
+									value ? undefined : 'Temporary password is required.'
+							}}
+						>
+							{#snippet children(field)}
+								<field.Input
+									id="current-password"
+									label="Temporary password"
+									type="password"
+									autocomplete="current-password"
+								/>
+							{/snippet}
+						</form.AppField>
+						<form.AppField
+							name="new_password"
+							validators={{
+								onSubmit: ({ value }) => {
+									if (!value) {
+										return 'New password is required.';
+									}
+									if (value.length < 12) {
+										return 'The new password must contain at least 12 characters';
+									}
+								}
+							}}
+						>
+							{#snippet children(field)}
+								<field.Input
+									id="new-password"
+									label="New password"
+									type="password"
+									placeholder="At least 12 characters"
+									autocomplete="new-password"
+								/>
+							{/snippet}
+						</form.AppField>
+						<form.Subscribe selector={(state) => state.errorMap.onServer}>
+							{#snippet children(error)}
+								{#if error}
+									<Field.Error id="change-password-error" tabindex={-1}>
+										{String(error)}
+									</Field.Error>
+								{/if}
+							{/snippet}
+						</form.Subscribe>
+						<Button type="submit" class="w-full" disabled={submitting}>
+							{submitting ? 'Saving…' : 'Save password'}
+						</Button>
+					</Field.Group>
+				</form>
+			{/snippet}
+		</form.Subscribe>
 		<p class="text-center text-sm text-muted-foreground">
 			Temporary passwords expire after 24 hours.
 			<a href="/auth/password" class="underline underline-offset-4">Sign in again</a>

@@ -1,6 +1,7 @@
 // The signed-in account and the public server settings. The app layout loads
 // both; pages that change the account call refresh().
 import { api, ApiError } from './api.js';
+import { queryClient } from './query.js';
 import type { Account, Meta } from './types.js';
 
 class Session {
@@ -21,6 +22,7 @@ class Session {
 	}
 
 	async refresh(fetcher?: typeof fetch): Promise<Account | null> {
+		const previous = this.account?.user.id;
 		try {
 			this.account = await api.get<Account>('/api/v1/account', { fetch: fetcher });
 		} catch (error) {
@@ -28,6 +30,10 @@ class Session {
 				throw error;
 			}
 			this.account = null;
+		}
+		// A different account, or no account, must not see the prior cache.
+		if (previous && previous !== this.account?.user.id) {
+			queryClient.clear();
 		}
 		this.#known = true;
 		return this.account;
@@ -40,13 +46,15 @@ class Session {
 	}
 
 	// signedIn marks the account as stale after a sign-in, so the next page
-	// asks the server.
+	// asks the server, and drops the prior account's cached data.
 	signedIn(): void {
+		queryClient.clear();
 		this.#known = false;
 	}
 
 	// signedOut forgets the account after a sign-out.
 	signedOut(): void {
+		queryClient.clear();
 		this.account = null;
 		this.#known = true;
 	}

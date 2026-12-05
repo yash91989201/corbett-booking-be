@@ -1,13 +1,26 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import {
+		createTable,
+		FlexRender,
+		renderComponent,
+		tableFeatures,
+		type ColumnDef
+	} from '@tanstack/svelte-table';
+	import { createAppForm } from '#lib/components/ui/form/index.js';
 	import { api, ApiError } from '#lib/api.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { applyApiError, clearApiErrors, focusFirstInvalid } from '#lib/form-errors.js';
+	import { notifyError, notifyFailure, notifySuccess } from '#lib/notify.js';
+	import { staffQueryKey } from '#lib/query.js';
+	import { session } from '#lib/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { notifyError, notifyFailure, notifySuccess } from '#lib/notify.js';
-	import type { StaffAccount, StaffAccountAnswer } from '#lib/types.js';
+	import type { List, StaffAccount, StaffAccountAnswer } from '#lib/types.js';
+	import AccountEditor from './account-editor.svelte';
+	import AccountRowActions from './account-row-actions.svelte';
+	import PasswordBadge from './password-badge.svelte';
 
 	let { targetRole }: { targetRole: 'admin' | 'agent' } = $props();
 
@@ -15,143 +28,132 @@
 	const label = $derived(targetRole === 'admin' ? 'Admins' : 'Agents');
 	const single = $derived(targetRole === 'admin' ? 'admin' : 'agent');
 
-	let accounts = $state<StaffAccount[]>([]);
-	let loading = $state(true);
-	let pending = $state(false);
+	const queryClient = useQueryClient();
+	const accountId = $derived(session.account?.user.id ?? '');
+	const queryKey = $derived(staffQueryKey(targetRole, accountId));
 
-	let name = $state('');
-	let email = $state('');
-	let password = $state('');
-	let whatsapp = $state('');
+	const list = createQuery(() => ({
+		queryKey,
+		queryFn: ({ signal }) => api.get<List<StaffAccount>>(base, { signal }),
+		enabled: accountId !== ''
+	}));
 
-	let selected = $state<StaffAccount | null>(null);
-	let editName = $state('');
-	let editWhatsapp = $state('');
-	let editEmail = $state('');
-	let editPassword = $state('');
-	let resetPassword = $state('');
-
-	onMount(() => {
-		load().catch((cause) => report(cause, 'Accounts could not be loaded'));
+	// A denied or expired list request rechecks the session instead of leaving
+	// protected rows under a stale identity.
+	$effect(() => {
+		const error = list.error;
+		if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+			session.refresh().catch(() => {
+				// The next load reports the failure.
+			});
+		}
 	});
 
-	async function load() {
-		loading = true;
-		accounts = (await api.get<{ items: StaffAccount[] }>(base)).items;
-		loading = false;
-	}
+	const accounts = $derived(list.data?.items ?? []);
+	let selectedId = $state<string | null>(null);
+	let creating = false;
+	const selected = $derived(accounts.find((account) => account.id === selectedId) ?? null);
 
-	function select(account: StaffAccount) {
-		selected = account;
-		editName = account.name;
-		editWhatsapp = account.whatsapp_number ?? '';
-		editEmail = account.email;
-		editPassword = '';
-		resetPassword = '';
-	}
+	const features = tableFeatures({});
+	const columns = $derived.by<ColumnDef<typeof features, StaffAccount>[]>(() => {
+		const items: ColumnDef<typeof features, StaffAccount>[] = [
+			{ accessorKey: 'name', header: 'Name' },
+			{ accessorKey: 'email', header: 'Email' }
+		];
+		if (targetRole === 'agent') {
+			items.push({
+				accessorKey: 'whatsapp_number',
+				header: 'WhatsApp',
+				cell: (info) => info.getValue() ?? '—'
+			});
+		}
+		items.push(
+			{
+				accessorKey: 'must_change_password',
+				header: 'Password',
+				cell: (info) => renderComponent(PasswordBadge, { temporary: Boolean(info.getValue()) })
+			},
+			{
+				id: 'actions',
+				header: 'Actions',
+				cell: (info) =>
+					renderComponent(AccountRowActions, {
+						account: info.row.original,
+						disabled: deleteAccount.isPending,
+						onEdit: (account) => {
+							selectedId = account.id;
+						},
+						onDelete: askDelete
+					})
+			}
+		);
+		return items;
+	});
 
-	function replace(account: StaffAccount) {
-		accounts = accounts.map((item) => (item.id === account.id ? account : item));
-		selected = account;
-	}
+	const table = createTable({
+		features,
+		get columns() {
+			return columns;
+		},
+		get data() {
+			return accounts;
+		}
+	});
 
-	async function createAccount(event: SubmitEvent) {
+	const createOrder = ['name', 'email', 'password', 'whatsapp_number'] as const;
+	const accountForm = createAppForm(() => ({
+		defaultValues: { name: '', email: '', password: '', whatsapp_number: '' },
+		onSubmit: async ({ value }) => {
+			try {
+				const answer = await api.post<StaffAccountAnswer>(base, { body: value });
+				notifySuccess('Account created', 'The temporary password expires in 24 hours.');
+				accountForm.reset();
+				selectedId = answer.account.id;
+				await queryClient.invalidateQueries({ queryKey });
+			} catch (cause) {
+				await applyApiError(accountForm, cause, createOrder, 'Account could not be created', 'create-form');
+				throw cause;
+			}
+		}
+	}));
+
+	const deleteAccount = createMutation(() => ({
+		mutationFn: (account: StaffAccount) =>
+			api.delete(`${base}/${encodeURIComponent(account.id)}`),
+		onSuccess: async (_data, account) => {
+			notifySuccess('Account deleted', 'The account and its sessions are gone.');
+			if (selectedId === account.id) {
+				selectedId = null;
+			}
+			await queryClient.invalidateQueries({ queryKey });
+		},
+		onError: (cause) => report(cause, 'Account could not be deleted')
+	}));
+
+	async function submitCreate(event: SubmitEvent) {
 		event.preventDefault();
-		if (!name.trim() || !email.trim() || !password) {
-			notifyError('Missing fields', 'Name, email and temporary password are required.');
+		if (creating) {
 			return;
 		}
-		pending = true;
+		creating = true;
+		clearApiErrors(accountForm, createOrder);
 		try {
-			const answer = await api.post<StaffAccountAnswer>(base, {
-				body: { name, email, password, whatsapp_number: whatsapp }
-			});
-			notifySuccess('Account created', 'The temporary password expires in 24 hours.');
-			name = '';
-			email = '';
-			password = '';
-			whatsapp = '';
-			await load();
-			select(answer.account);
-		} catch (cause) {
-			report(cause, 'Account could not be created');
+			await accountForm.handleSubmit();
+		} catch {
+			// The error is displayed beside its field or on the form.
 		}
-		pending = false;
+		await focusFirstInvalid(accountForm, createOrder, 'create-form');
+		creating = false;
 	}
 
-	async function saveProfile(event: SubmitEvent) {
-		event.preventDefault();
-		if (!selected) {
+	function askDelete(account: StaffAccount) {
+		if (deleteAccount.isPending) {
 			return;
 		}
-		pending = true;
-		try {
-			const answer = await api.patch<StaffAccountAnswer>(`${base}/${encodeURIComponent(selected.id)}`, {
-				body: { name: editName, whatsapp_number: editWhatsapp }
-			});
-			notifySuccess('Account updated', 'The profile changes are saved.');
-			replace(answer.account);
-		} catch (cause) {
-			report(cause, 'Account could not be updated');
-		}
-		pending = false;
-	}
-
-	async function changeEmail(event: SubmitEvent) {
-		event.preventDefault();
-		if (!selected) {
-			return;
-		}
-		pending = true;
-		try {
-			const answer = await api.patch<StaffAccountAnswer>(`${base}/${encodeURIComponent(selected.id)}`, {
-				body: { email: editEmail, password: editPassword }
-			});
-			notifySuccess('Login email changed', 'Prior sessions and passwords no longer work.');
-			editPassword = '';
-			replace(answer.account);
-		} catch (cause) {
-			report(cause, 'Login email could not be changed');
-		}
-		pending = false;
-	}
-
-	async function issuePassword(event: SubmitEvent) {
-		event.preventDefault();
-		if (!selected) {
-			return;
-		}
-		pending = true;
-		try {
-			await api.post(`${base}/${encodeURIComponent(selected.id)}/temporary-password`, {
-				body: { password: resetPassword }
-			});
-			notifySuccess('Temporary password set', 'Prior sessions no longer work. It expires in 24 hours.');
-			resetPassword = '';
-			selected = { ...selected, must_change_password: true };
-			replace(selected);
-		} catch (cause) {
-			report(cause, 'Password could not be reset');
-		}
-		pending = false;
-	}
-
-	async function removeAccount(account: StaffAccount) {
 		if (!confirm(`Permanently delete ${account.name} (${account.email})?`)) {
 			return;
 		}
-		pending = true;
-		try {
-			await api.delete(`${base}/${encodeURIComponent(account.id)}`);
-			notifySuccess('Account deleted', 'The account and its sessions are gone.');
-			if (selected?.id === account.id) {
-				selected = null;
-			}
-			await load();
-		} catch (cause) {
-			report(cause, 'Account could not be deleted');
-		}
-		pending = false;
+		deleteAccount.mutate(account);
 	}
 
 	function report(cause: unknown, fallback: string) {
@@ -159,7 +161,14 @@
 			notifyError('Check the fields', Object.values(cause.fields)[0] ?? cause.message);
 			return;
 		}
-		if (cause instanceof ApiError && (cause.status === 400 || cause.status === 401 || cause.status === 403 || cause.status === 404 || cause.status === 409)) {
+		if (
+			cause instanceof ApiError &&
+			(cause.status === 400 ||
+				cause.status === 401 ||
+				cause.status === 403 ||
+				cause.status === 404 ||
+				cause.status === 409)
+		) {
 			notifyError(fallback, cause.message);
 			return;
 		}
@@ -181,29 +190,99 @@
 			<Card.Description>The new account must choose a permanent password at sign-in.</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			<form class="grid gap-4 sm:grid-cols-2" onsubmit={createAccount} aria-busy={pending || undefined}>
-				<label class="grid min-w-0 gap-2 text-sm">
-					<span class="font-medium">Name</span>
-					<Input bind:value={name} name="name" required autocomplete="off" />
-				</label>
-				<label class="grid min-w-0 gap-2 text-sm">
-					<span class="font-medium">Email</span>
-					<Input bind:value={email} name="email" type="email" required autocomplete="off" />
-				</label>
-				<label class="grid min-w-0 gap-2 text-sm">
-					<span class="font-medium">Temporary password</span>
-					<Input bind:value={password} name="password" type="password" required autocomplete="new-password" />
-				</label>
-				{#if targetRole === 'agent'}
-					<label class="grid min-w-0 gap-2 text-sm">
-						<span class="font-medium">WhatsApp number</span>
-						<Input bind:value={whatsapp} name="whatsapp" placeholder="+919876543210" required />
-					</label>
-				{/if}
-				<div class="sm:col-span-2">
-					<Button type="submit" disabled={pending}>Create account</Button>
-				</div>
-			</form>
+			<accountForm.Subscribe selector={(state) => state.isSubmitting}>
+				{#snippet children(submitting)}
+					<form
+						id="create-form"
+						class="grid gap-4 sm:grid-cols-2"
+						novalidate
+						onsubmit={submitCreate}
+						aria-busy={submitting || undefined}
+						inert={submitting}
+					>
+						<accountForm.AppField
+							name="name"
+							validators={{
+								onSubmit: ({ value }) => (value.trim() ? undefined : 'Name is required.')
+							}}
+						>
+							{#snippet children(field)}
+								<field.Input
+									id="create-name"
+									label="Name"
+									autocomplete="off"
+									required
+								/>
+							{/snippet}
+						</accountForm.AppField>
+						<accountForm.AppField
+							name="email"
+							validators={{
+								onSubmit: ({ value }) => (value.trim() ? undefined : 'Email is required.')
+							}}
+						>
+							{#snippet children(field)}
+								<field.Input
+									id="create-email"
+									label="Email"
+									type="email"
+									autocomplete="off"
+									required
+								/>
+							{/snippet}
+						</accountForm.AppField>
+						<accountForm.AppField
+							name="password"
+							validators={{
+								onSubmit: ({ value }) =>
+									value ? undefined : 'Temporary password is required.'
+							}}
+						>
+							{#snippet children(field)}
+								<field.Input
+									id="create-password"
+									label="Temporary password"
+									type="password"
+									autocomplete="new-password"
+									required
+								/>
+							{/snippet}
+						</accountForm.AppField>
+						{#if targetRole === 'agent'}
+							<accountForm.AppField
+								name="whatsapp_number"
+								validators={{
+									onSubmit: ({ value }) =>
+										value.trim() ? undefined : 'WhatsApp number is required.'
+								}}
+							>
+								{#snippet children(field)}
+									<field.Input
+										id="create-whatsapp"
+										label="WhatsApp number"
+										placeholder="+919876543210"
+										required
+									/>
+								{/snippet}
+							</accountForm.AppField>
+						{/if}
+						<accountForm.Subscribe selector={(state) => state.errorMap.onServer}>
+							{#snippet children(error)}
+								{#if error}
+									<div class="sm:col-span-2">
+										<Field.Error id="create-form-error" tabindex={-1}>{String(error)}</Field.Error>
+									</div>
+								{/if}
+							{/snippet}
+						</accountForm.Subscribe>
+						<div class="sm:col-span-2">
+							<Button type="submit" disabled={submitting}>
+								{submitting ? 'Creating…' : 'Create account'}
+							</Button>
+						</div>
+					</form>
+				{/snippet}
+			</accountForm.Subscribe>
 		</Card.Content>
 	</Card.Root>
 
@@ -213,99 +292,86 @@
 			<Card.Description>All {label.toLowerCase()} are shared across managers.</Card.Description>
 		</Card.Header>
 		<Card.Content>
-			{#if loading}
+			{#if list.isLoading}
 				<p class="text-sm text-muted-foreground">Loading…</p>
-			{:else if accounts.length === 0}
-				<p class="text-sm text-muted-foreground">No {label.toLowerCase()} yet.</p>
-			{:else}
-				<div class="overflow-x-auto rounded-lg border">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head>Name</Table.Head>
-								<Table.Head>Email</Table.Head>
-								{#if targetRole === 'agent'}<Table.Head>WhatsApp</Table.Head>{/if}
-								<Table.Head>Password</Table.Head>
-								<Table.Head class="text-right">Actions</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each accounts as account (account.id)}
-								<Table.Row>
-									<Table.Cell class="font-medium">{account.name}</Table.Cell>
-									<Table.Cell>{account.email}</Table.Cell>
-									{#if targetRole === 'agent'}<Table.Cell>{account.whatsapp_number ?? '—'}</Table.Cell>{/if}
-									<Table.Cell><Badge>{account.must_change_password ? 'Temporary' : 'Set'}</Badge></Table.Cell>
-									<Table.Cell class="text-right">
-										<Button variant="outline" size="sm" onclick={() => select(account)}>Edit</Button>
-										<Button variant="ghost" size="sm" onclick={() => removeAccount(account)} disabled={pending}>
-											Delete
-										</Button>
-									</Table.Cell>
-								</Table.Row>
-							{/each}
-						</Table.Body>
-					</Table.Root>
+			{:else if list.isError && !list.data}
+				<div class="flex flex-col items-start gap-3">
+					<p class="text-sm text-destructive">
+						{list.error instanceof Error ? list.error.message : 'Accounts could not be loaded'}
+					</p>
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={() => list.refetch()}
+						disabled={list.isFetching}
+					>
+						{list.isFetching ? 'Retrying…' : 'Retry'}
+					</Button>
 				</div>
+			{:else if list.data}
+				{#if list.isError}
+					<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+						<p class="text-sm text-destructive">The list could not be refreshed.</p>
+						<Button
+							variant="outline"
+							size="sm"
+							onclick={() => list.refetch()}
+							disabled={list.isFetching}
+						>
+							{list.isFetching ? 'Retrying…' : 'Retry'}
+						</Button>
+					</div>
+				{/if}
+				{#if accounts.length === 0}
+					<p class="text-sm text-muted-foreground">No {label.toLowerCase()} yet.</p>
+				{:else}
+					<div class="overflow-x-auto rounded-lg border">
+						<Table.Root>
+							<Table.Header>
+								{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
+									<Table.Row>
+										{#each headerGroup.headers as header (header.id)}
+											{#if !header.isPlaceholder}
+												<Table.Head
+													class={header.column.id === 'actions' ? 'text-right' : undefined}
+												>
+													<FlexRender {header} />
+												</Table.Head>
+											{/if}
+										{/each}
+									</Table.Row>
+								{/each}
+							</Table.Header>
+							<Table.Body>
+								{#each table.getRowModel().rows as row (row.id)}
+									<Table.Row>
+										{#each row.getAllCells() as cell (cell.id)}
+											<Table.Cell
+												class={cell.column.id === 'actions' ? 'text-right' : undefined}
+											>
+												<FlexRender {cell} />
+											</Table.Cell>
+										{/each}
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					</div>
+				{/if}
 			{/if}
 		</Card.Content>
 	</Card.Root>
 
 	{#if selected}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title>{selected.name}</Card.Title>
-				<Card.Description>{selected.email}</Card.Description>
-			</Card.Header>
-			<Card.Content class="grid gap-8 lg:grid-cols-2">
-				<form class="space-y-4" onsubmit={saveProfile}>
-					<h2 class="font-medium">Profile</h2>
-					<label class="grid gap-2 text-sm">
-						<span>Name</span>
-						<Input bind:value={editName} required />
-					</label>
-					{#if targetRole === 'agent'}
-						<label class="grid gap-2 text-sm">
-							<span>WhatsApp number</span>
-							<Input bind:value={editWhatsapp} required />
-						</label>
-					{/if}
-					<Button type="submit" disabled={pending}>Save profile</Button>
-				</form>
-
-				<form class="space-y-4" onsubmit={changeEmail}>
-					<h2 class="font-medium">Login email</h2>
-					<p class="text-sm text-muted-foreground">
-						Changing the email also replaces the password and signs the account out everywhere.
-					</p>
-					<label class="grid gap-2 text-sm">
-						<span>New email</span>
-						<Input bind:value={editEmail} type="email" required />
-					</label>
-					<label class="grid gap-2 text-sm">
-						<span>New temporary password</span>
-						<Input bind:value={editPassword} type="password" autocomplete="new-password" required />
-					</label>
-					<Button type="submit" disabled={pending}>Change email</Button>
-				</form>
-
-				<form class="space-y-4" onsubmit={issuePassword}>
-					<h2 class="font-medium">Reset password</h2>
-					<label class="grid gap-2 text-sm">
-						<span>Temporary password</span>
-						<Input bind:value={resetPassword} type="password" autocomplete="new-password" required />
-					</label>
-					<Button type="submit" disabled={pending}>Issue temporary password</Button>
-				</form>
-
-				<div class="space-y-4">
-					<h2 class="font-medium">Delete account</h2>
-					<p class="text-sm text-muted-foreground">Permanent. Credentials and sessions are removed.</p>
-					<Button variant="destructive" onclick={() => selected && removeAccount(selected)} disabled={pending}>
-						Delete account
-					</Button>
-				</div>
-			</Card.Content>
-		</Card.Root>
+		{#key selected.id}
+			<AccountEditor
+				account={selected}
+				{base}
+				{targetRole}
+				{queryKey}
+				deleting={deleteAccount.isPending}
+				onDelete={askDelete}
+			/>
+		{/key}
 	{/if}
 </div>

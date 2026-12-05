@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - '@tanstack/query-core@5.108.5'
+  - '@tanstack/svelte-query@6.4.8'
+  - '@lucide/svelte@1.88.0'
