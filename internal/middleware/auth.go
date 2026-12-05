@@ -1,110 +1,62 @@
 package middleware
 
 import (
-	"errors"
-	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/yash91989201/corbett-booking-be/internal/api"
 	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
-	"github.com/yash91989201/corbett-booking-be/internal/repository"
+	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/service"
 )
 
-// AuthMiddleware checks for a database session and adds authentication data to the context.
+// AuthMiddleware reads the session cookie and adds the session and user to
+// the context. Requests without a valid cookie continue unauthenticated.
 func AuthMiddleware(authService *service.AuthService, userService *service.UserService) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if hasBearerAuthorization(r) {
-				// A bearer request never falls back to cookies. An invalid token
-				// continues unauthenticated, so CSRFProtection may skip it safely.
-				session, token, err := authenticateBearer(r, authService)
-				if err != nil {
-					next.ServeHTTP(w, r)
-					return
-				}
-				if session.IsImpersonating() {
-					next.ServeHTTP(w, r)
-					return
-				}
-				user, err := userService.ByID(session.UserID)
-				if err != nil {
-					next.ServeHTTP(w, r)
-					return
-				}
-				user.PasswordSet = user.HasPassword()
-				user.PasswordHash = nil
-				ctx := ctxkeys.WithUser(r.Context(), user)
-				ctx = ctxkeys.WithSession(ctx, session)
-				ctx = ctxkeys.WithBearer(ctx, token)
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
-			for _, cookieName := range []string{"impersonation_token", "session_token"} {
-				cookie, err := r.Cookie(cookieName)
-				if err != nil {
-					continue
-				}
-
-				session, err := authService.AuthenticateSession(cookie.Value)
-				if err != nil {
-					authService.ClearCookie(w, cookieName)
-					continue
-				}
-				if (cookieName == "impersonation_token") != session.IsImpersonating() {
-					authService.ClearCookie(w, cookieName)
-					continue
-				}
-				user, err := userService.ByID(session.UserID)
-				if err != nil {
-					authService.ClearCookie(w, cookieName)
-					continue
-				}
-				user.PasswordSet = user.HasPassword()
-				user.PasswordHash = nil
-				ctx := ctxkeys.WithUser(r.Context(), user)
-				ctx = ctxkeys.WithSession(ctx, session)
-				next.ServeHTTP(w, r.WithContext(ctx))
+			cookie, err := r.Cookie("session_token")
+			if err != nil || cookie.Value == "" {
+				next.ServeHTTP(w, r)
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			session, err := authService.AuthenticateSession(cookie.Value)
+			if err != nil {
+				authService.ClearSessionCookie(w)
+				next.ServeHTTP(w, r)
+				return
+			}
+			if restrictedBlocked(r, session) {
+				api.Error(w, http.StatusForbidden, "password_change_required", "Change the temporary password before continuing.")
+				return
+			}
+			user, err := userService.ByID(session.UserID)
+			if err != nil {
+				authService.ClearSessionCookie(w)
+				next.ServeHTTP(w, r)
+				return
+			}
+			user.PasswordSet = user.HasPassword()
+			user.PasswordHash = nil
+			ctx := ctxkeys.WithUser(r.Context(), user)
+			ctx = ctxkeys.WithSession(ctx, session)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
-func WithWorkspace(workspaceService *service.WorkspaceService) func(http.HandlerFunc) http.HandlerFunc {
-	return func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			user := ctxkeys.User(r.Context())
-			if user == nil {
-				renderAuthError(w, r, http.StatusUnauthorized, "Sign in required", "Sign in to open this workspace.")
-				return
-			}
-			workspace, member, err := workspaceService.BySlugForUser(r.PathValue("workspaceSlug"), user.ID)
-			if err != nil {
-				if errors.Is(err, repository.ErrWorkspaceNotFound) || errors.Is(err, repository.ErrWorkspaceMemberNotFound) {
-					renderAuthError(w, r, http.StatusNotFound, "Workspace not found", "The requested workspace does not exist or you no longer have access.")
-					return
-				}
-				slog.Error("workspace could not be loaded", "error", err, "user_id", user.ID)
-				renderAuthError(w, r, http.StatusInternalServerError, "Workspace unavailable", "The workspace could not be loaded. Please try again.")
-				return
-			}
-			workspaces, err := workspaceService.ListForUser(user.ID)
-			if err != nil {
-				slog.Error("workspaces could not be loaded", "error", err, "user_id", user.ID)
-				renderAuthError(w, r, http.StatusInternalServerError, "Workspaces unavailable", "Your workspaces could not be loaded. Please try again.")
-				return
-			}
-			ctx := ctxkeys.WithWorkspace(r.Context(), workspace)
-			ctx = ctxkeys.WithWorkspaceMember(ctx, member)
-			ctx = ctxkeys.WithWorkspaces(ctx, workspaces)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		}
+// restrictedBlocked denies every protected API operation to a restricted
+// session except reading its own account, changing the password and signing
+// out. SPA files still load, and the app redirects to the password change.
+func restrictedBlocked(r *http.Request, session *model.Session) bool {
+	if session == nil || !session.IsRestricted() || !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
 	}
-}
-
-func renderAuthError(w http.ResponseWriter, r *http.Request, status int, title, description string) {
-	api.Error(w, status, api.CodeForStatus(status), description)
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/v1/account", "POST /api/v1/account/password", "POST /api/v1/auth/logout",
+		"GET /api/v1/csrf", "GET /api/v1/meta", "GET /api/v1/openapi.yaml":
+		return false
+	}
+	return true
 }

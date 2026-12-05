@@ -17,31 +17,6 @@ func TestLoadDefaultsSelectedDatabaseConnection(t *testing.T) {
 	}
 }
 
-func TestLoadAdminEmails(t *testing.T) {
-	t.Run("normalizes and deduplicates", func(t *testing.T) {
-		setCoreEnvironment(t)
-		t.Setenv("ADMIN_EMAILS", "Admin@Example.com, support@example.com, admin@example.com")
-
-		cfg, err := Load()
-		if err != nil {
-			t.Fatalf("Load() error = %v", err)
-		}
-		if len(cfg.AdminEmails) != 2 || cfg.AdminEmails[0] != "admin@example.com" || cfg.AdminEmails[1] != "support@example.com" {
-			t.Fatalf("AdminEmails = %#v", cfg.AdminEmails)
-		}
-	})
-
-	t.Run("rejects invalid address", func(t *testing.T) {
-		setCoreEnvironment(t)
-		t.Setenv("ADMIN_EMAILS", "admin@example.com, not-an-email")
-
-		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "ADMIN_EMAILS") {
-			t.Fatalf("Load() error = %v, want ADMIN_EMAILS validation error", err)
-		}
-	})
-}
-
 func TestLoadValidatesEmailFrom(t *testing.T) {
 	setCoreEnvironment(t)
 	t.Setenv("EMAIL_FROM", "not an email address")
@@ -166,7 +141,6 @@ func setCoreEnvironment(t *testing.T) {
 	for _, key := range []string{
 		"APP_ENV",
 		"APP_URL",
-		"ADMIN_EMAILS",
 		"SESSION_EXPIRY",
 		"TRUSTED_PROXY_CIDRS",
 		"DB_CONNECTION",

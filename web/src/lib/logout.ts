@@ -21,5 +21,5 @@ export async function logout(): Promise<void> {
 // fresh load that redirects to the sign-in page again.
 export function leaveApp(): void {
 	session.signedOut();
-	window.location.assign('/auth');
+	window.location.assign('/login');
 }

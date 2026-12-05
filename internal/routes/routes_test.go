@@ -36,9 +36,6 @@ func TestServerPathsStayOutOfTheApp(t *testing.T) {
 		{http.MethodPost, "/api/v1/nope"},
 		{http.MethodGet, "/healthz"},
 		{http.MethodPost, "/healthz"},
-		{http.MethodGet, "/mcp"},
-		{http.MethodGet, "/auth/google"},
-		{http.MethodGet, "/auth/github/callback"},
 	} {
 		t.Run(request.method+" "+request.target, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

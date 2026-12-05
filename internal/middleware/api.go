@@ -2,17 +2,10 @@ package middleware
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/yash91989201/corbett-booking-be/internal/api"
 	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
 )
-
-// isAPIRequest reports whether a middleware error must be answered with the
-// JSON envelope instead of a page or a toast.
-func isAPIRequest(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, "/api/") || hasBearerAuthorization(r)
-}
 
 // RequireAuthAPI answers 401 unauthenticated when the request has no session.
 func RequireAuthAPI(next http.HandlerFunc) http.HandlerFunc {
@@ -23,18 +16,6 @@ func RequireAuthAPI(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next.ServeHTTP(w, r)
 	}
-}
-
-// RequireOnboardedAPI answers 401 unauthenticated without a session and 403
-// onboarding_required while the user has no name, like RequireAuth on the web.
-func RequireOnboardedAPI(next http.HandlerFunc) http.HandlerFunc {
-	return RequireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
-		if ctxkeys.User(r.Context()).Name == "" {
-			api.Error(w, http.StatusForbidden, "onboarding_required", "Complete onboarding before continuing.")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // APINotFound answers every unknown path under /api/ so it never reaches the

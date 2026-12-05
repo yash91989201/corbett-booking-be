@@ -13,17 +13,18 @@ import (
 )
 
 type UserOptions struct {
-	ID       string
-	Email    string
-	Name     string
-	Password string
-	Verified bool
+	ID                     string
+	Email                  string
+	Name                   string
+	Password               string
+	Verified               bool
+	Role                   string
+	WhatsAppNumber         string
+	TemporaryPasswordUntil *time.Time
 }
 
 type UserFixture struct {
-	User            *model.User
-	Workspace       *model.Workspace
-	WorkspaceMember *model.WorkspaceMember
+	User *model.User
 }
 
 func SeedUser(t testing.TB, database *sqlx.DB, options UserOptions) UserFixture {
@@ -50,51 +51,33 @@ func SeedUser(t testing.TB, database *sqlx.DB, options UserOptions) UserFixture 
 		verifiedAt = &now
 	}
 
+	var role *string
+	if options.Role != "" {
+		value := options.Role
+		role = &value
+	}
+	var whatsapp *string
+	if options.WhatsAppNumber != "" {
+		value := options.WhatsAppNumber
+		whatsapp = &value
+	}
 	user := &model.User{
-		ID:              options.ID,
-		Email:           options.Email,
-		PasswordHash:    passwordHash,
-		EmailVerifiedAt: verifiedAt,
-		Name:            options.Name,
-		CreatedAt:       now,
+		ID:                         options.ID,
+		Email:                      options.Email,
+		PasswordHash:               passwordHash,
+		EmailVerifiedAt:            verifiedAt,
+		Name:                       options.Name,
+		Role:                       role,
+		WhatsAppNumber:             whatsapp,
+		TemporaryPasswordExpiresAt: options.TemporaryPasswordUntil,
+		CreatedAt:                  now,
+		UpdatedAt:                  now,
 	}
 	if err := repository.NewUserRepository(database).Create(user); err != nil {
 		t.Fatalf("create fixture user: %v", err)
 	}
 
-	workspaceID := "workspace-" + options.ID
-	createdBy := options.ID
-	workspace := &model.Workspace{
-		ID:        workspaceID,
-		Name:      options.ID + " Workspace",
-		Slug:      options.ID + "-workspace",
-		CreatedBy: &createdBy,
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	member := &model.WorkspaceMember{
-		ID:          "member-" + options.ID,
-		WorkspaceID: workspaceID,
-		UserID:      options.ID,
-		Role:        model.WorkspaceRoleOwner,
-		CreatedAt:   now,
-	}
-	actor := options.ID
-	event := &model.WorkspaceAuditEvent{
-		ID:          "audit-" + options.ID,
-		WorkspaceID: workspaceID,
-		ActorUserID: &actor,
-		Action:      "workspace.created",
-		TargetType:  "workspace",
-		TargetID:    workspaceID,
-		Metadata:    "{}",
-		CreatedAt:   now,
-	}
-	if err := repository.NewWorkspaceRepository(database).CreateWithOwner(workspace, member, event); err != nil {
-		t.Fatalf("create fixture workspace: %v", err)
-	}
-
-	return UserFixture{User: user, Workspace: workspace, WorkspaceMember: member}
+	return UserFixture{User: user}
 }
 
 type MemoryStorage struct {

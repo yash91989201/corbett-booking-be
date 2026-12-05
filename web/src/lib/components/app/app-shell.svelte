@@ -4,7 +4,6 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import type { Account } from '#lib/types.js';
 	import AppHeader from './app-header.svelte';
-	// sidebar-identity and sidebar-navigation differ with workspaces.
 	import SidebarIdentity from './sidebar-identity.svelte';
 	import SidebarNavigation from './sidebar-navigation.svelte';
 	import UserMenu from './user-menu.svelte';
@@ -24,13 +23,13 @@
 		<Sidebar.Header>
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
-					<SidebarIdentity />
+					<SidebarIdentity {account} />
 				</Sidebar.MenuItem>
 			</Sidebar.Menu>
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
-				<Sidebar.GroupLabel>Overview</Sidebar.GroupLabel>
+				<Sidebar.GroupLabel>Navigation</Sidebar.GroupLabel>
 				<Sidebar.Menu>
 					<SidebarNavigation />
 				</Sidebar.Menu>
@@ -60,10 +59,9 @@
 		</Sidebar.Footer>
 		<Sidebar.Rail />
 	</Sidebar.Root>
-	<Sidebar.Inset>
+	<Sidebar.Inset class="min-w-0">
 		<AppHeader {title} />
-		<!-- Sidebar.Inset is the page's main element. -->
-		<div class="flex-1">
+		<div class="min-w-0 flex-1 px-4 py-6 lg:px-6">
 			{@render children()}
 		</div>
 	</Sidebar.Inset>

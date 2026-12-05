@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/pressly/goose/v3"
 	"github.com/yash91989201/corbett-booking-be/internal/testpostgres"
 )
 
@@ -24,23 +25,26 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 	}
 
 	expected := map[string]bool{
-		"users": true, "tokens": true, "sessions": true,
+		"users": true, "tokens": false, "sessions": true,
 		"subscriptions": false, "admin_audit_events": true,
 		"profiles": false,
 		"files":    true, "newsletter_subscribers": false,
-		"workspaces": true, "workspace_members": true, "workspace_invitations": true, "workspace_audit_events": true,
+		"workspaces": false, "workspace_members": false, "workspace_invitations": false, "workspace_audit_events": false, "api_tokens": false,
 		"goals": false, "goal_entries": false,
 	}
 	for table, want := range expected {
 		assertTableExists(t, database, table, want)
 	}
 
-	assertColumnExists(t, database, "sessions", "impersonator_user_id")
+	assertColumnExists(t, database, "sessions", "purpose")
+	assertColumnExists(t, database, "users", "role")
+	assertColumnExists(t, database, "users", "whatsapp_number")
+	assertColumnExists(t, database, "users", "temporary_password_expires_at")
 	assertColumnExists(t, database, "users", "name")
 	assertColumnExists(t, database, "users", "updated_at")
-	assertColumnExists(t, database, "tokens", "token_hash")
-	assertColumnMissing(t, database, "tokens", "token")
-	assertColumnMissing(t, database, "tokens", "used_at")
+	assertColumnMissing(t, database, "sessions", "impersonator_user_id")
+	assertColumnMissing(t, database, "users", "pending_email")
+	assertColumnMissing(t, database, "admin_audit_events", "workspace_id")
 }
 
 func assertColumnMissing(t *testing.T, database *sql.DB, table, column string) {
@@ -86,5 +90,69 @@ func assertTableExists(t *testing.T, database *sql.DB, table string, want bool) 
 	}
 	if got := count == 1; got != want {
 		t.Fatalf("table %s exists = %t, want %t", table, got, want)
+	}
+}
+
+func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
+	configured, err := Init(testpostgres.DatabaseURL(t))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer configured.DB.Close()
+	if err := RunMigrations(configured.DB); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+	if _, err := configured.DB.Exec(`INSERT INTO users (id, email, name) VALUES ('existing-user', 'existing@example.com', 'Existing')`); err != nil {
+		t.Fatalf("insert existing user: %v", err)
+	}
+	if err := MigrateDown(configured.DB); err != nil {
+		t.Fatalf("roll back workspace migration: %v", err)
+	}
+	if err := MigrateDown(configured.DB); err != nil {
+		t.Fatalf("roll back staff migration: %v", err)
+	}
+	assertColumnMissing(t, configured.DB, "users", "role")
+	assertColumnMissing(t, configured.DB, "sessions", "purpose")
+	var email string
+	if err := configured.DB.QueryRow(`SELECT email FROM users WHERE id = 'existing-user'`).Scan(&email); err != nil {
+		t.Fatalf("existing user after rollback: %v", err)
+	}
+	if email != "existing@example.com" {
+		t.Fatalf("existing email = %q", email)
+	}
+}
+
+func TestWorkspaceRemovalPreservesExistingStaffData(t *testing.T) {
+	configured, err := Init(testpostgres.DatabaseURL(t))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer configured.DB.Close()
+	if err := setupGoose(); err != nil {
+		t.Fatalf("set up goose: %v", err)
+	}
+	if err := goose.UpTo(configured.DB, ".", 3); err != nil {
+		t.Fatalf("migrate to staff schema: %v", err)
+	}
+	if _, err := configured.DB.Exec(`INSERT INTO users (id, email, name, role) VALUES ('kept-staff', 'kept@example.com', 'Kept', 'agent')`); err != nil {
+		t.Fatalf("insert staff user: %v", err)
+	}
+	if _, err := configured.DB.Exec(`INSERT INTO workspaces (id, name, slug, created_by) VALUES ('old-workspace', 'Old', 'old', 'kept-staff')`); err != nil {
+		t.Fatalf("insert workspace: %v", err)
+	}
+	if _, err := configured.DB.Exec(`INSERT INTO workspace_members (id, workspace_id, user_id, role) VALUES ('old-member', 'old-workspace', 'kept-staff', 'owner')`); err != nil {
+		t.Fatalf("insert membership: %v", err)
+	}
+	if err := RunMigrations(configured.DB); err != nil {
+		t.Fatalf("apply workspace removal: %v", err)
+	}
+	assertTableExists(t, configured.DB, "workspaces", false)
+	assertTableExists(t, configured.DB, "workspace_members", false)
+	var email string
+	if err := configured.DB.QueryRow(`SELECT email FROM users WHERE id = 'kept-staff'`).Scan(&email); err != nil {
+		t.Fatalf("staff user after removal: %v", err)
+	}
+	if email != "kept@example.com" {
+		t.Fatalf("staff email = %q", email)
 	}
 }

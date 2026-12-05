@@ -27,7 +27,6 @@ type Config struct {
 	AppURL        string
 	Port          string
 	SupportEmail  string
-	AdminEmails   []string
 	RobotsNoIndex bool
 
 	// Database
@@ -95,7 +94,6 @@ func Load() (*Config, error) {
 		AppURL:        r.string("APP_URL", ""),
 		Port:          r.string("PORT", "8090"),
 		SupportEmail:  r.string("SUPPORT_EMAIL", "hello@example.com"),
-		AdminEmails:   r.emails("ADMIN_EMAILS"),
 		RobotsNoIndex: r.boolean("ROBOTS_NOINDEX", false),
 		DBConnection:  r.string("DB_CONNECTION", "postgres://goilerplate:dev_password@localhost:5432/goilerplate_dev?sslmode=disable"),
 
@@ -282,31 +280,6 @@ func (r *envReader) prefixes(key string, fallback []netip.Prefix) []netip.Prefix
 	}
 
 	return prefixes
-}
-
-func (r *envReader) emails(key string) []string {
-	value := r.string(key, "")
-	if value == "" {
-		return nil
-	}
-
-	emails := make([]string, 0)
-	seen := make(map[string]struct{})
-	for _, candidate := range strings.Split(value, ",") {
-		candidate = strings.TrimSpace(candidate)
-		address, err := mail.ParseAddress(candidate)
-		if err != nil || !strings.EqualFold(address.Address, candidate) {
-			r.errors = append(r.errors, fmt.Errorf("%s must contain comma-separated email addresses: %q", key, candidate))
-			continue
-		}
-		normalized := strings.ToLower(address.Address)
-		if _, exists := seen[normalized]; exists {
-			continue
-		}
-		seen[normalized] = struct{}{}
-		emails = append(emails, normalized)
-	}
-	return emails
 }
 
 func (c *Config) IsDevelopment() bool {

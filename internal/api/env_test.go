@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/yash91989201/corbett-booking-be/internal/api"
 	"github.com/yash91989201/corbett-booking-be/internal/middleware"
+	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
 	"github.com/yash91989201/corbett-booking-be/internal/service"
 	"github.com/yash91989201/corbett-booking-be/internal/testutil"
@@ -29,87 +29,41 @@ var testCSRFToken = strings.Repeat("c", 43)
 // apiEnvironment runs API requests through the same middleware the router
 // uses, against a fresh database.
 type apiEnvironment struct {
-	database   *sqlx.DB
-	mailer     *testutil.MemoryMailer
-	auth       *service.AuthService
-	users      *service.UserService
-	workspaces *service.WorkspaceService
-	tokens     *service.APITokenService
-	files      *service.FileService
-	storage    *testutil.MemoryStorage
-	admin      *service.AdminService
-	routes     []api.Route
-	handler    http.Handler
+	database *sqlx.DB
+	auth     *service.AuthService
+	users    *service.UserService
+	accounts *service.AccountService
+	routes   []api.Route
+	handler  http.Handler
 }
-
-// testAdminEmail is the operator address of the API test environment.
-const testAdminEmail = "operator@example.com"
 
 func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	t.Helper()
 	database := testutil.NewDatabase(t)
 	userRepository := repository.NewUserRepository(database)
-	mailer := testutil.NewMemoryMailer()
-	email := service.NewEmailService(mailer, "https://app.example.com", "Test App")
-	environment := &apiEnvironment{database: database, mailer: mailer}
-	environment.workspaces = service.NewWorkspaceService(
-		repository.NewWorkspaceRepository(database),
-		repository.NewWorkspaceMemberRepository(database),
-		repository.NewWorkspaceInvitationRepository(database),
-		repository.NewWorkspaceAuditRepository(database),
-		userRepository,
-		email,
-	)
-	environment.auth = service.NewAuthService(
-		userRepository,
-		repository.NewTokenRepository(database),
-		repository.NewSessionRepository(database),
-		environment.workspaces,
-		email,
-		false,
-		7*24*time.Hour,
-		24*time.Hour,
-		time.Hour,
-		24*time.Hour,
-		10*time.Minute,
-	)
-	environment.storage = testutil.NewMemoryStorage()
-	files := service.NewFileService(repository.NewFileRepository(database), environment.storage)
-	environment.files = files
-	environment.users = service.NewUserService(userRepository, files, email, environment.workspaces)
-	authenticate := middleware.AuthMiddleware(environment.auth, environment.users)
-	invitationCookie := api.NewInvitationCookie(false)
-	authHandler := api.NewAuthHandler(environment.auth, environment.users, environment.workspaces, invitationCookie)
-	accountHandler := api.NewAccountHandler(environment.auth, environment.users, environment.files)
-	sessionsHandler := api.NewSessionsHandler(environment.auth)
-	environment.tokens = service.NewAPITokenService(repository.NewAPITokenRepository(database), environment.workspaces)
-	tokenAuth := middleware.APITokenAuth(environment.tokens, environment.users)
-	environment.auth.UseAPITokens(environment.tokens)
-	environment.admin = service.NewAdminService(repository.NewAdminRepository(database), userRepository, environment.auth, []string{testAdminEmail})
-	adminHandler := api.NewAdminHandler(environment.admin)
+	accounts := repository.NewAccountRepository(database)
+	sessions := repository.NewSessionRepository(database)
+	auth := service.NewAuthService(userRepository, sessions, false, 7*24*time.Hour)
+	auth.UseAccounts(accounts)
+	users := service.NewUserService(userRepository)
+	accountService := service.NewAccountService(accounts, userRepository, repository.NewAdminRepository(database), auth)
+	environment := &apiEnvironment{
+		database: database,
+		auth:     auth,
+		users:    users,
+		accounts: accountService,
+	}
 
 	clientIPs := middleware.NewClientIPResolver(nil)
 	handlers := api.Handlers{
-		Meta:        api.NewMetaHandler(testSupportEmail),
-		Auth:        authHandler,
-		Account:     accountHandler,
-		Sessions:    sessionsHandler,
-		Tokens:      api.NewAPITokensHandler(environment.tokens),
-		Admin:       adminHandler,
-		Workspaces:  api.NewWorkspaceHandler(environment.workspaces),
-		Invitations: api.NewWorkspaceInvitationHandler(environment.workspaces, invitationCookie),
+		Meta:    api.NewMetaHandler(testSupportEmail),
+		Auth:    api.NewAuthHandler(auth, users),
+		Account: api.NewAccountHandler(auth, users, accountService),
+		Staff:   api.NewStaffHandler(accountService),
 	}
 	routeMiddleware := api.Middleware{
-		RequireAuth:           middleware.RequireAuthAPI,
-		RequireOnboarded:      middleware.RequireOnboardedAPI,
-		RateLimitAuth:         middleware.RateLimitAuth(clientIPs),
-		RateLimitAuthEmail:    middleware.RateLimitAuthEmail(clientIPs),
-		RateLimitEmailChanges: middleware.RateLimitUserEmailChanges(),
-		RequireAdmin:          middleware.RequireAdminAPI,
-		Workspace: func(next http.HandlerFunc) http.HandlerFunc {
-			return middleware.RequireOnboardedAPI(middleware.WithWorkspaceAPI(environment.workspaces)(next))
-		},
-		RateLimitInvitations: middleware.RateLimitWorkspaceInvitations(middleware.NewWorkspaceInvitationLimiter()),
+		RequireAuth:   middleware.RequireAuthAPI,
+		RateLimitAuth: middleware.RateLimitAuth(clientIPs),
 	}
 	environment.routes = api.Routes(handlers, routeMiddleware)
 	mux := http.NewServeMux()
@@ -117,27 +71,22 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		mux.HandleFunc(route.Pattern, route.Handler)
 	}
 	mux.HandleFunc("/api/", middleware.APINotFound)
-
 	environment.handler = middleware.Chain(
 		mux,
 		middleware.CSRFProtection(false, clientIPs),
-		authenticate,
-		tokenAuth,
-		middleware.BlockImpersonatedWrites,
-		middleware.AdminContext(environment.admin),
+		middleware.AuthMiddleware(auth, users),
 	)
 	return environment
 }
 
-// apiRequest describes one call. Bearer sends an Authorization header,
-// Cookie sends a session cookie together with a valid CSRF token.
+// apiRequest describes one call. Cookie sends a session cookie together with
+// a valid CSRF token.
 type apiRequest struct {
-	method string
-	path   string
-	body   string
-	bearer string
-	cookie string
-	// cookies are sent as they are, for example an impersonation cookie.
+	method  string
+	path    string
+	body    string
+	bearer  string
+	cookie  string
 	cookies []*http.Cookie
 }
 
@@ -156,6 +105,8 @@ func (e *apiEnvironment) send(t *testing.T, request apiRequest) *httptest.Respon
 	}
 	if request.cookie != "" {
 		httpRequest.AddCookie(&http.Cookie{Name: "session_token", Value: request.cookie})
+	}
+	if strings.HasPrefix(request.path, "/api/") && request.method != http.MethodGet {
 		httpRequest.AddCookie(&http.Cookie{Name: "csrf_token", Value: testCSRFToken})
 		httpRequest.Header.Set("X-CSRF-Token", testCSRFToken)
 	}
@@ -167,40 +118,28 @@ func (e *apiEnvironment) send(t *testing.T, request apiRequest) *httptest.Respon
 	return recorder
 }
 
-// sendWithCookieOnly sends a session cookie without the CSRF header.
-func (e *apiEnvironment) sendWithCookieOnly(t *testing.T, request apiRequest, sessionToken string) *httptest.ResponseRecorder {
-	t.Helper()
-	httpRequest := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
-	httpRequest.AddCookie(&http.Cookie{Name: "session_token", Value: sessionToken})
-	httpRequest.AddCookie(&http.Cookie{Name: "csrf_token", Value: testCSRFToken})
-	recorder := httptest.NewRecorder()
-	e.handler.ServeHTTP(recorder, httpRequest)
-	return recorder
-}
-
-// signIn creates a session for userID and returns its raw token.
+// signIn creates the session the sign-in would create for userID and returns
+// its raw token.
 func (e *apiEnvironment) signIn(t *testing.T, userID string) string {
 	t.Helper()
-	_, token, err := e.auth.CreateSession(httptest.NewRequest(http.MethodPost, "/api/v1/auth/password", nil), userID)
+	user, err := e.users.ByID(userID)
 	if err != nil {
-		t.Fatalf("CreateSession() error = %v", err)
+		t.Fatalf("load user: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	_, token, err := e.auth.StartSignInSession(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/auth/password", nil), user)
+	if err != nil {
+		t.Fatalf("StartSignInSession() error = %v", err)
 	}
 	return token
 }
 
-// mailedToken returns the token of the last email whose link contains path.
-func (e *apiEnvironment) mailedToken(t *testing.T, path string) string {
+func seedVerifiedUser(t *testing.T, environment *apiEnvironment, id, name string) *model.User {
 	t.Helper()
-	pattern := regexp.MustCompile(regexp.QuoteMeta(path) + `([0-9a-f]{64})`)
-	messages := e.mailer.Messages()
-	for index := len(messages) - 1; index >= 0; index-- {
-		match := pattern.FindStringSubmatch(messages[index].Text)
-		if match != nil {
-			return match[1]
-		}
-	}
-	t.Fatalf("no email contains %s", path)
-	return ""
+	return testutil.SeedUser(t, environment.database, testutil.UserOptions{
+		ID: id, Email: id + "@example.com", Name: name,
+		Password: testPassword, Verified: true,
+	}).User
 }
 
 func expectStatus(t *testing.T, recorder *httptest.ResponseRecorder, status int) {

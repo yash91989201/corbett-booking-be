@@ -4,9 +4,8 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { logout } from '#lib/logout.js';
+	import { roleLabel } from '#lib/roles.js';
 	import type { Account } from '#lib/types.js';
-	// account-links differs with workspaces.
-	import AccountLinks from './account-links.svelte';
 	import UserAvatar from './user-avatar.svelte';
 
 	let { account }: { account: Account } = $props();
@@ -30,10 +29,9 @@
 			<div class="flex flex-col">
 				<span class="font-medium">{account.user.name}</span>
 				<span class="text-xs text-muted-foreground">{account.user.email}</span>
+				<span class="text-xs text-muted-foreground">{roleLabel(account.user.role)}</span>
 			</div>
 		</DropdownMenu.Label>
-		<DropdownMenu.Separator />
-		<AccountLinks />
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item onSelect={logout}>
 			<span class="flex items-center">

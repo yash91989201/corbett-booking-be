@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,6 +44,13 @@ func main() {
 }
 
 func run(cfg *config.Config) error {
+	if len(os.Args) > 1 {
+		if os.Args[1] == "superadmin" {
+			return superAdmin(cfg, os.Args[2:])
+		}
+		return fmt.Errorf("unknown command %q", os.Args[1])
+	}
+
 	application, err := app.New(cfg)
 	if err != nil {
 		return fmt.Errorf("initialize app: %w", err)
@@ -59,6 +70,51 @@ func run(cfg *config.Config) error {
 		return err
 	}
 	slog.Info("server stopped")
+	return nil
+}
+
+// superAdmin creates the sole super admin, or rotates its credentials with
+// --rotate. Without --password the password is read from standard input.
+func superAdmin(cfg *config.Config, args []string) error {
+	flags := flag.NewFlagSet("superadmin", flag.ContinueOnError)
+	email := flags.String("email", "", "login email of the super admin")
+	password := flags.String("password", "", "password; read from standard input when empty")
+	rotate := flags.Bool("rotate", false, "replace the existing super admin's email and password")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *email == "" {
+		return errors.New("superadmin requires --email")
+	}
+	if *password == "" {
+		fmt.Fprint(os.Stderr, "Password: ")
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return fmt.Errorf("read password: %w", err)
+		}
+		*password = strings.TrimSuffix(line, "\n")
+	}
+	application, err := app.New(cfg)
+	if err != nil {
+		return fmt.Errorf("initialize app: %w", err)
+	}
+	defer func() {
+		if closeErr := application.Close(); closeErr != nil {
+			slog.Error("failed to close app", "error", closeErr)
+		}
+	}()
+	changed, err := application.AccountService.Bootstrap(*email, *password, *rotate)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		if *rotate {
+			return errors.New("no super admin exists to rotate")
+		}
+		fmt.Fprintln(os.Stdout, "A super admin already exists. Use --rotate to recover it.")
+		return nil
+	}
+	fmt.Fprintln(os.Stdout, "Super admin credentials saved.")
 	return nil
 }
 

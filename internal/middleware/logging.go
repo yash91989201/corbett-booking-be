@@ -76,33 +76,11 @@ func RequestLogging(enabled bool, clientIPs ClientIPResolver) func(http.Handler)
 
 			slog.Info("http request",
 				"method", r.Method,
-				"path", safeRequestLogPath(r.URL.Path),
+				"path", r.URL.Path,
 				"status", rw.statusCode,
 				"duration_ms", time.Since(start).Milliseconds(),
 				"remote_addr", clientIPs.ClientIP(r),
 			)
 		})
 	}
-}
-
-// safeRequestLogPath replaces the secret token of an email link with :token.
-func safeRequestLogPath(path string) string {
-	const apiInvitations = "/api/v1/invitations/"
-	if strings.HasPrefix(path, apiInvitations) {
-		if strings.HasSuffix(path, "/accept") {
-			return apiInvitations + ":token/accept"
-		}
-		return apiInvitations + ":token"
-	}
-	for _, prefix := range []string{
-		"/auth/magic-link/",
-		"/auth/forgot-password/",
-		"/auth/verify-email-change/",
-		"/workspaces/invitations/",
-	} {
-		if strings.HasPrefix(path, prefix) {
-			return prefix + ":token"
-		}
-	}
-	return path
 }

@@ -6,8 +6,6 @@
 
 	let { title }: { title: string } = $props();
 
-	// A full page load closes the mobile sidebar in the HTML app; the SPA
-	// closes it after each navigation.
 	const sidebar = Sidebar.useSidebar();
 	afterNavigate(() => sidebar.setOpenMobile(false));
 </script>

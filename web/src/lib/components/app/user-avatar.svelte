@@ -8,8 +8,5 @@
 </script>
 
 <Avatar.Root class="size-8 rounded-lg after:rounded-lg">
-	{#if account.avatar_url}
-		<Avatar.Image src={account.avatar_url} alt={account.user.name} class="rounded-lg" />
-	{/if}
 	<Avatar.Fallback class="rounded-lg bg-muted text-xs font-semibold text-foreground">{initial}</Avatar.Fallback>
 </Avatar.Root>

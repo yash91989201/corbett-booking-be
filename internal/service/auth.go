@@ -21,57 +21,40 @@ import (
 
 var (
 	ErrInvalidCredentials = errors.New("invalid email or password")
-	ErrEmailAlreadyExists = errors.New("email already exists")
 	ErrWeakPassword       = errors.New("password must be at least 12 characters")
-	ErrCommonPassword     = errors.New("password is too common, please choose a stronger one")
-	ErrEmailNotVerified   = errors.New("email not verified")
 	ErrInvalidEmail       = errors.New("invalid email address")
-	ErrNameRequired       = errors.New("name is required")
+	ErrTemporaryPassword  = errors.New("temporary password expired")
+	ErrStaffSelfService   = errors.New("staff credentials are manager-assisted")
 )
 
 type AuthService struct {
-	userRepository           repository.UserRepository
-	tokenRepository          repository.TokenRepository
-	sessionRepository        repository.SessionRepository
-	workspaceService         *WorkspaceService
-	emailService             *EmailService
-	isProduction             bool
-	sessionExpiry            time.Duration
-	tokenEmailVerifyExpiry   time.Duration
-	tokenPasswordResetExpiry time.Duration
-	tokenEmailChangeExpiry   time.Duration
-	tokenMagicLinkExpiry     time.Duration
-	sessionCleanupMu         sync.Mutex
-	lastSessionCleanup       time.Time
-	apiTokens                *APITokenService
+	userRepository     repository.UserRepository
+	sessionRepository  repository.SessionRepository
+	accounts           repository.AccountRepository
+	isProduction       bool
+	sessionExpiry      time.Duration
+	sessionCleanupMu   sync.Mutex
+	lastSessionCleanup time.Time
 }
 
 func NewAuthService(
 	userRepository repository.UserRepository,
-	tokenRepository repository.TokenRepository,
 	sessionRepository repository.SessionRepository,
-	workspaceService *WorkspaceService,
-	emailService *EmailService,
 	isProduction bool,
 	sessionExpiry time.Duration,
-	tokenEmailVerifyExpiry time.Duration,
-	tokenPasswordResetExpiry time.Duration,
-	tokenEmailChangeExpiry time.Duration,
-	tokenMagicLinkExpiry time.Duration,
 ) *AuthService {
 	return &AuthService{
-		userRepository:           userRepository,
-		tokenRepository:          tokenRepository,
-		sessionRepository:        sessionRepository,
-		workspaceService:         workspaceService,
-		emailService:             emailService,
-		isProduction:             isProduction,
-		sessionExpiry:            sessionExpiry,
-		tokenEmailVerifyExpiry:   tokenEmailVerifyExpiry,
-		tokenPasswordResetExpiry: tokenPasswordResetExpiry,
-		tokenEmailChangeExpiry:   tokenEmailChangeExpiry,
-		tokenMagicLinkExpiry:     tokenMagicLinkExpiry,
+		userRepository:    userRepository,
+		sessionRepository: sessionRepository,
+		isProduction:      isProduction,
+		sessionExpiry:     sessionExpiry,
 	}
+}
+
+// UseAccounts supplies the repository that keeps a sign-in session and the
+// credential it checked in one transaction.
+func (s *AuthService) UseAccounts(accounts repository.AccountRepository) {
+	s.accounts = accounts
 }
 
 func (s *AuthService) Login(email, password string) (*model.User, error) {
@@ -85,17 +68,20 @@ func (s *AuthService) Login(email, password string) (*model.User, error) {
 		return nil, fmt.Errorf("failed to get user: %w", err)
 	}
 
-	if !user.HasPassword() {
-		return nil, fmt.Errorf("this account uses passwordless login. Please use the magic link option")
+	if !user.HasPassword() || !user.Staff() {
+		return nil, fmt.Errorf("invalid credentials: %w", ErrInvalidCredentials)
 	}
 
-	err = s.ComparePassword(password, *user.PasswordHash)
-	if err != nil {
+	if err := s.ComparePassword(password, *user.PasswordHash); err != nil {
 		return nil, fmt.Errorf("invalid credentials: %w", ErrInvalidCredentials)
 	}
 
 	if user.EmailVerifiedAt == nil {
-		return nil, fmt.Errorf("email not verified: %w", ErrEmailNotVerified)
+		return nil, fmt.Errorf("email not verified: %w", ErrInvalidCredentials)
+	}
+
+	if user.TemporaryPasswordExpiresAt != nil && !user.TemporaryPasswordExpiresAt.After(time.Now()) {
+		return nil, fmt.Errorf("temporary password expired: %w", ErrTemporaryPassword)
 	}
 
 	return user, nil
@@ -126,100 +112,72 @@ func (s *AuthService) GenerateToken() (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-// CreateSession stores a new session for userID and returns it with the raw
-// token. The caller decides how the token reaches the client.
-func (s *AuthService) CreateSession(r *http.Request, userID string) (*model.Session, string, error) {
-	session, token, err := s.newSession(r, userID)
-	if err != nil {
-		return nil, "", err
-	}
-	err = s.sessionRepository.Create(session)
-	if err != nil {
-		return nil, "", fmt.Errorf("create session: %w", err)
-	}
-	return session, token, nil
-}
-
-func (s *AuthService) StartSession(w http.ResponseWriter, r *http.Request, userID string) (*model.Session, error) {
-	session, token, err := s.CreateSession(r, userID)
-	if err != nil {
-		return nil, err
-	}
-	if cookie, err := r.Cookie("session_token"); err == nil && cookie.Value != "" {
-		if err := s.sessionRepository.DeleteByTokenHash(hashToken(cookie.Value)); err != nil {
-			_ = s.sessionRepository.DeleteByTokenHash(session.TokenHash)
-			return nil, fmt.Errorf("replace existing session: %w", err)
-		}
-	}
-
-	s.SetSessionCookie(w, token, session.ExpiresAt)
-	return session, nil
-}
-
-func (s *AuthService) StartImpersonation(w http.ResponseWriter, r *http.Request, operatorUserID, targetUserID string) (*model.Session, error) {
-	session, token, err := s.newSession(r, targetUserID)
-	if err != nil {
-		return nil, err
-	}
-	session.ImpersonatorUserID = &operatorUserID
-	maximumExpiry := time.Now().Add(time.Hour)
-	if session.ExpiresAt.After(maximumExpiry) {
-		session.ExpiresAt = maximumExpiry
-	}
-	if err := s.sessionRepository.Create(session); err != nil {
-		return nil, fmt.Errorf("create impersonation session: %w", err)
-	}
-	if cookie, err := r.Cookie("impersonation_token"); err == nil && cookie.Value != "" {
-		if err := s.sessionRepository.DeleteByTokenHash(hashToken(cookie.Value)); err != nil {
-			_ = s.sessionRepository.DeleteByTokenHash(session.TokenHash)
-			return nil, fmt.Errorf("replace impersonation session: %w", err)
-		}
-	}
-
-	s.setCookie(w, "impersonation_token", token, session.ExpiresAt)
-	return session, nil
-}
-
-// CreateFreshSession stores a new session for userID, revokes every other
-// session of the user, and returns the new session with the raw token.
-func (s *AuthService) CreateFreshSession(r *http.Request, userID string) (*model.Session, string, error) {
-	session, token, err := s.newSession(r, userID)
-	if err != nil {
-		return nil, "", err
-	}
-	err = s.sessionRepository.ReplaceAllForUser(session)
-	if err != nil {
-		return nil, "", fmt.Errorf("replace all sessions: %w", err)
-	}
-	return session, token, nil
-}
-
-func (s *AuthService) StartFreshSession(w http.ResponseWriter, r *http.Request, userID string) (*model.Session, error) {
-	session, token, err := s.CreateFreshSession(r, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	s.SetSessionCookie(w, token, session.ExpiresAt)
-	return session, nil
-}
-
 func (s *AuthService) newSession(r *http.Request, userID string) (*model.Session, string, error) {
 	token, err := s.GenerateToken()
 	if err != nil {
 		return nil, "", fmt.Errorf("generate session token: %w", err)
 	}
-
 	now := time.Now()
 	session := &model.Session{
 		ID:         uuid.New().String(),
 		UserID:     userID,
 		TokenHash:  hashToken(token),
 		UserAgent:  truncateUserAgent(r.UserAgent()),
+		Purpose:    model.SessionPurposeNormal,
 		ExpiresAt:  now.Add(s.sessionExpiry),
 		LastSeenAt: now,
 		CreatedAt:  now,
 	}
+	return session, token, nil
+}
+
+// NewSession builds an unsaved session of the given purpose. A zero expiry
+// uses the normal session lifetime.
+func (s *AuthService) NewSession(r *http.Request, userID, purpose string, expiry time.Time) (*model.Session, string, error) {
+	session, token, err := s.newSession(r, userID)
+	if err != nil {
+		return nil, "", err
+	}
+	session.Purpose = purpose
+	if !expiry.IsZero() {
+		session.ExpiresAt = expiry
+	}
+	return session, token, nil
+}
+
+// StartSignInSession writes the signed-in session only while the account
+// still has the credential the sign-in checked. Restricted sessions end at
+// the earlier of their 15 minutes and the temporary password expiry.
+func (s *AuthService) StartSignInSession(w http.ResponseWriter, r *http.Request, user *model.User) (*model.Session, string, error) {
+	if user.PasswordHash == nil {
+		return nil, "", ErrInvalidCredentials
+	}
+	purpose := model.SessionPurposeNormal
+	expiry := time.Now().Add(s.sessionExpiry)
+	if user.MustChangePassword() {
+		if user.TemporaryPasswordExpiresAt == nil || !user.TemporaryPasswordExpiresAt.After(time.Now()) {
+			return nil, "", ErrTemporaryPassword
+		}
+		purpose = model.SessionPurposeRestricted
+		restricted := time.Now().Add(model.RestrictedSessionLifetime)
+		if user.TemporaryPasswordExpiresAt.Before(restricted) {
+			restricted = *user.TemporaryPasswordExpiresAt
+		}
+		expiry = restricted
+	}
+	session, token, err := s.NewSession(r, user.ID, purpose, expiry)
+	if err != nil {
+		return nil, "", err
+	}
+	if s.accounts != nil {
+		err = s.accounts.CreateSessionForCredential(session, *user.PasswordHash, user.TemporaryPasswordExpiresAt)
+	} else {
+		err = s.sessionRepository.Create(session)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	s.SetSessionCookie(w, token, session.ExpiresAt)
 	return session, token, nil
 }
 
@@ -251,45 +209,15 @@ func (s *AuthService) AuthenticateSession(token string) (*model.Session, error) 
 	return session, nil
 }
 
-func (s *AuthService) Sessions(userID string) ([]model.Session, error) {
-	return s.sessionRepository.ListByUserID(userID, time.Now())
-}
-
-func (s *AuthService) RevokeSession(userID, sessionID string) error {
-	return s.sessionRepository.DeleteByIDForUser(sessionID, userID)
-}
-
-func (s *AuthService) RevokeOtherSessions(userID, currentSessionID string) error {
-	return s.sessionRepository.DeleteOthersForUser(userID, currentSessionID)
-}
-
-func (s *AuthService) RevokeAllSessions(userID string) error {
-	return s.sessionRepository.DeleteAllForUser(userID)
-}
-
-// RevokeSessionByToken deletes the session that belongs to a raw token, such
-// as a bearer token presented to the API.
-func (s *AuthService) RevokeSessionByToken(token string) error {
-	if token == "" {
-		return repository.ErrSessionNotFound
-	}
-	return s.sessionRepository.DeleteByTokenHash(hashToken(token))
-}
-
 func (s *AuthService) EndSession(r *http.Request) error {
-	for _, name := range []string{"impersonation_token", "session_token"} {
-		cookie, err := r.Cookie(name)
-		if errors.Is(err, http.ErrNoCookie) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.sessionRepository.DeleteByTokenHash(hashToken(cookie.Value)); err != nil {
-			return err
-		}
+	cookie, err := r.Cookie("session_token")
+	if errors.Is(err, http.ErrNoCookie) {
+		return nil
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	return s.sessionRepository.DeleteByTokenHash(hashToken(cookie.Value))
 }
 
 func (s *AuthService) SetSessionCookie(w http.ResponseWriter, token string, expiry time.Time) {
@@ -309,21 +237,8 @@ func (s *AuthService) setCookie(w http.ResponseWriter, name, token string, expir
 }
 
 func (s *AuthService) ClearSessionCookie(w http.ResponseWriter) {
-	s.clearCookie(w, "impersonation_token")
-	s.clearCookie(w, "session_token")
-}
-
-func (s *AuthService) ClearImpersonationCookie(w http.ResponseWriter) {
-	s.clearCookie(w, "impersonation_token")
-}
-
-func (s *AuthService) ClearCookie(w http.ResponseWriter, name string) {
-	s.clearCookie(w, name)
-}
-
-func (s *AuthService) clearCookie(w http.ResponseWriter, name string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     name,
+		Name:     "session_token",
 		Value:    "",
 		Expires:  time.Unix(0, 0),
 		MaxAge:   -1,
@@ -332,6 +247,30 @@ func (s *AuthService) clearCookie(w http.ResponseWriter, name string) {
 		Secure:   s.isProduction,
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// UpdatePassword replaces a permanent password after checking the current
+// one. A required temporary-password change uses the account service.
+func (s *AuthService) UpdatePassword(userID, currentPassword, newPassword string) error {
+	user, err := s.userRepository.ByID(userID)
+	if err != nil {
+		return fmt.Errorf("failed to get user: %w", err)
+	}
+	if !user.HasPassword() || user.MustChangePassword() {
+		return ErrStaffSelfService
+	}
+	if err := s.ComparePassword(currentPassword, *user.PasswordHash); err != nil {
+		return ErrInvalidCurrentPassword
+	}
+	if err := validation.ValidatePassword(newPassword); err != nil {
+		return ErrWeakPassword
+	}
+	hash, err := s.HashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	user.PasswordHash = &hash
+	return s.userRepository.Update(user)
 }
 
 func hashToken(token string) string {
@@ -359,430 +298,4 @@ func (s *AuthService) cleanupExpiredSessions(now time.Time) {
 	if err := s.sessionRepository.DeleteExpired(now); err != nil {
 		slog.Warn("failed to clean up expired sessions", "error", err)
 	}
-	if s.tokenRepository != nil {
-		if err := s.tokenRepository.DeleteExpired(now); err != nil {
-			slog.Warn("failed to clean up expired tokens", "error", err)
-		}
-	}
-}
-
-func (s *AuthService) RequestEmailChange(userID, newEmail string) error {
-	newEmail = strings.TrimSpace(strings.ToLower(newEmail))
-
-	err := validation.ValidateEmail(newEmail)
-	if err != nil {
-		return ErrInvalidEmail
-	}
-
-	user, err := s.userRepository.ByID(userID)
-	if err != nil {
-		if errors.Is(err, repository.ErrUserNotFound) {
-			return fmt.Errorf("user not found: %w", err)
-		}
-		return fmt.Errorf("failed to get user: %w", err)
-	}
-
-	if newEmail == user.Email {
-		return fmt.Errorf("email is already set to this value: %w", ErrInvalidEmail)
-	}
-
-	existingUser, err := s.userRepository.ByEmail(newEmail)
-	if err != nil && !errors.Is(err, repository.ErrUserNotFound) {
-		return fmt.Errorf("failed to check email: %w", err)
-	}
-	if existingUser != nil {
-		return fmt.Errorf("email already in use: %w", ErrEmailAlreadyExists)
-	}
-
-	err = s.tokenRepository.DeleteByUserAndType(user.ID, model.TokenTypeEmailChange)
-	if err != nil {
-		slog.Warn("failed to delete old email change tokens", "error", err, "user_id", user.ID)
-	}
-
-	user.PendingEmail = &newEmail
-	err = s.userRepository.Update(user)
-	if err != nil {
-		return fmt.Errorf("failed to save pending email: %w", err)
-	}
-
-	verificationToken, err := s.GenerateToken()
-	if err != nil {
-		return err
-	}
-
-	token := &model.Token{
-		UserID:    user.ID,
-		Type:      model.TokenTypeEmailChange,
-		TokenHash: hashToken(verificationToken),
-		ExpiresAt: time.Now().Add(s.tokenEmailChangeExpiry),
-	}
-	err = s.tokenRepository.Create(token)
-	if err != nil {
-		return err
-	}
-
-	name := "User"
-	if user.Name != "" {
-		name = user.Name
-	}
-
-	err = s.emailService.SendEmailChangeVerification(newEmail, verificationToken, name)
-	if err != nil {
-		return fmt.Errorf("failed to send verification email: %w", err)
-	}
-
-	err = s.emailService.SendEmailChangeNotification(user.Email, newEmail, name)
-	if err != nil {
-		// Log error but don't fail the request
-		slog.Warn("failed to send email change notification", "error", err, "user_id", user.ID)
-	}
-
-	return nil
-}
-
-// VerifyEmailChange completes the email change after verification
-func (s *AuthService) VerifyEmailChange(token string) (*model.User, error) {
-	// ConsumeToken atomically deletes the token, so only one request can use it.
-	tokenModel, err := s.tokenRepository.ConsumeToken(hashToken(token))
-	if err != nil {
-		return nil, errors.New("invalid or expired verification link")
-	}
-
-	if tokenModel.Type != model.TokenTypeEmailChange {
-		return nil, errors.New("invalid token type")
-	}
-
-	user, err := s.userRepository.ByID(tokenModel.UserID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Check if pending email exists
-	if user.PendingEmail == nil || *user.PendingEmail == "" {
-		return nil, errors.New("no pending email change found")
-	}
-
-	// Move pending email to email
-	user.Email = *user.PendingEmail
-	user.PendingEmail = nil
-
-	err = s.userRepository.Update(user)
-	if err != nil {
-		return nil, fmt.Errorf("failed to update email: %w", err)
-	}
-
-	return user, nil
-}
-
-func (s *AuthService) SetPassword(userID, newPassword string) error {
-	user, err := s.userRepository.ByID(userID)
-	if err != nil {
-		return fmt.Errorf("failed to get user: %w", err)
-	}
-
-	if user.HasPassword() {
-		return errors.New("password already set, use change password instead")
-	}
-
-	err = s.ValidatePassword(newPassword)
-	if err != nil {
-		return err
-	}
-
-	hashedPassword, err := s.HashPassword(newPassword)
-	if err != nil {
-		return fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	user.PasswordHash = &hashedPassword
-	err = s.userRepository.Update(user)
-	if err != nil {
-		return fmt.Errorf("failed to set password: %w", err)
-	}
-
-	slog.Info("password set for passwordless account", "user_id", userID)
-	return nil
-}
-
-func (s *AuthService) RemovePassword(userID string) error {
-	user, err := s.userRepository.ByID(userID)
-	if err != nil {
-		return fmt.Errorf("failed to get user: %w", err)
-	}
-
-	if !user.HasPassword() {
-		return errors.New("account is already passwordless")
-	}
-
-	user.PasswordHash = nil
-	err = s.userRepository.Update(user)
-	if err != nil {
-		return fmt.Errorf("failed to remove password: %w", err)
-	}
-
-	slog.Info("password removed, account is now passwordless", "user_id", userID)
-	return nil
-}
-
-// SendMagicLink generates a magic link and sends it to the user's email
-// SendMagicLink handles the combined login/signup flow
-// If user exists → sends magic link for login
-// If user is new → creates account and sends magic link for verification + first login
-func (s *AuthService) SendMagicLink(email string) error {
-	email = strings.TrimSpace(strings.ToLower(email))
-
-	// Validate email
-	err := validation.ValidateEmail(email)
-	if err != nil {
-		return ErrInvalidEmail
-	}
-
-	// Check if user exists
-	user, err := s.userRepository.ByEmail(email)
-	if err != nil {
-		// User doesn't exist. Create new passwordless account
-		now := time.Now()
-		userID := uuid.New().String()
-
-		user = &model.User{
-			ID:        userID,
-			Email:     email,
-			CreatedAt: now,
-			// password_hash is NULL for passwordless accounts
-		}
-
-		err = s.userRepository.Create(user)
-		if err != nil {
-			return fmt.Errorf("failed to create user: %w", err)
-		}
-
-		slog.Info("new passwordless user created", "user_id", userID)
-	}
-
-	// Delete any existing magic link tokens for this user
-	err = s.tokenRepository.DeleteByUserAndType(user.ID, model.TokenTypeMagicLink)
-	if err != nil {
-		slog.Warn("failed to delete old magic link tokens", "error", err, "user_id", user.ID)
-	}
-
-	// Generate magic link token
-	magicToken, err := s.GenerateToken()
-	if err != nil {
-		return fmt.Errorf("failed to generate token: %w", err)
-	}
-
-	// Save token to database
-	token := &model.Token{
-		UserID:    user.ID,
-		Type:      model.TokenTypeMagicLink,
-		TokenHash: hashToken(magicToken),
-		ExpiresAt: time.Now().Add(s.tokenMagicLinkExpiry),
-	}
-	err = s.tokenRepository.Create(token)
-	if err != nil {
-		return fmt.Errorf("failed to create token: %w", err)
-	}
-
-	// Send magic link email
-	err = s.emailService.SendMagicLinkEmail(user.Email, magicToken, user.Name)
-	if err != nil {
-		slog.Error("failed to send magic link email", "error", err)
-		return fmt.Errorf("failed to send email: %w", err)
-	}
-
-	slog.Info("magic link sent")
-	return nil
-}
-
-// SendForgotPasswordLink sends a forgot password link that will remove the password and log the user in
-// Reuses magic link infrastructure but sends different email
-func (s *AuthService) SendForgotPasswordLink(email string) error {
-	email = strings.TrimSpace(strings.ToLower(email))
-
-	// Validate email
-	err := validation.ValidateEmail(email)
-	if err != nil {
-		return ErrInvalidEmail
-	}
-
-	// Check if user exists
-	user, err := s.userRepository.ByEmail(email)
-	if err != nil {
-		// User doesn't exist. Silently fail to prevent email enumeration
-		slog.Info("forgot password requested for non-existent email")
-		return nil // Always return success to prevent enumeration
-	}
-
-	// Only works if user has a password
-	if !user.HasPassword() {
-		slog.Info("forgot password requested for passwordless account")
-		return nil // Return success to prevent enumeration
-	}
-
-	// Delete any existing magic link tokens for this user
-	err = s.tokenRepository.DeleteByUserAndType(user.ID, model.TokenTypeMagicLink)
-	if err != nil {
-		slog.Warn("failed to delete old tokens", "error", err, "user_id", user.ID)
-	}
-
-	// Generate magic link token (reuse same token type)
-	magicToken, err := s.GenerateToken()
-	if err != nil {
-		return fmt.Errorf("failed to generate token: %w", err)
-	}
-
-	// Save token to database
-	token := &model.Token{
-		UserID:    user.ID,
-		Type:      model.TokenTypeMagicLink,
-		TokenHash: hashToken(magicToken),
-		ExpiresAt: time.Now().Add(s.tokenMagicLinkExpiry),
-	}
-	err = s.tokenRepository.Create(token)
-	if err != nil {
-		return fmt.Errorf("failed to create token: %w", err)
-	}
-
-	// Send forgot password email (different template)
-	err = s.emailService.SendForgotPasswordEmail(user.Email, magicToken, user.Name)
-	if err != nil {
-		slog.Error("failed to send forgot password email", "error", err)
-		return fmt.Errorf("failed to send email: %w", err)
-	}
-
-	slog.Info("forgot password link sent")
-	return nil
-}
-
-// VerifyMagicLink verifies the magic link token and returns the authenticated user
-func (s *AuthService) VerifyMagicLink(token string) (*model.User, error) {
-	// ConsumeToken atomically deletes the token, so only one request can use it.
-	tokenModel, err := s.tokenRepository.ConsumeToken(hashToken(token))
-	if err != nil {
-		return nil, fmt.Errorf("invalid or expired magic link")
-	}
-
-	// Verify token type
-	if tokenModel.Type != model.TokenTypeMagicLink {
-		return nil, fmt.Errorf("invalid token type")
-	}
-
-	// Get user
-	user, err := s.userRepository.ByID(tokenModel.UserID)
-	if err != nil {
-		return nil, fmt.Errorf("user not found: %w", err)
-	}
-
-	// Auto-verify email if not already verified (important for passwordless registration)
-	if user.EmailVerifiedAt == nil {
-		now := time.Now()
-		user.EmailVerifiedAt = &now
-		err = s.userRepository.Update(user)
-		if err != nil {
-			slog.Warn("failed to verify email", "error", err, "user_id", user.ID)
-		}
-		// Note: Welcome email is sent after onboarding (when we have the user's name)
-	}
-
-	slog.Info("user authenticated via magic link", "user_id", user.ID)
-	return user, nil
-}
-
-// NeedsOnboarding checks if user needs to complete onboarding (name not set)
-func (s *AuthService) NeedsOnboarding(userID string) (bool, error) {
-	user, err := s.userRepository.ByID(userID)
-	if err != nil {
-		return false, fmt.Errorf("failed to get user: %w", err)
-	}
-
-	return user.Name == "", nil
-}
-
-// CompleteOnboarding sets the user's name during onboarding
-func (s *AuthService) CompleteOnboarding(userID, name string, createWorkspace bool) (*model.Workspace, error) {
-	// Validate name
-	err := validation.ValidateName(name)
-	if err != nil {
-		return nil, err
-	}
-	name = strings.TrimSpace(name)
-
-	err = s.userRepository.UpdateName(userID, name, time.Now())
-	if err != nil {
-		return nil, fmt.Errorf("failed to update user name: %w", err)
-	}
-
-	var workspace *model.Workspace
-	if createWorkspace {
-		workspace, err = s.workspaceService.EnsureDefault(userID, name)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create workspace: %w", err)
-		}
-	}
-
-	// Send welcome email now that we have the name
-	user, err := s.userRepository.ByID(userID)
-	if err == nil {
-		err = s.emailService.SendWelcomeEmail(user.Email, name)
-		if err != nil {
-			slog.Warn("failed to send welcome email", "error", err)
-		}
-	}
-
-	slog.Info("onboarding completed", "user_id", userID)
-	return workspace, nil
-}
-
-// AuthenticateOAuth handles OAuth authentication (Google, GitHub, etc.)
-// It creates a new user if one doesn't exist, or returns existing user
-func (s *AuthService) AuthenticateOAuth(email, provider string) (*model.User, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
-
-	// Validate email
-	err := validation.ValidateEmail(email)
-	if err != nil {
-		return nil, ErrInvalidEmail
-	}
-
-	// Check if user exists
-	user, err := s.userRepository.ByEmail(email)
-	if err != nil {
-		if !errors.Is(err, repository.ErrUserNotFound) {
-			return nil, fmt.Errorf("failed to lookup user: %w", err)
-		}
-
-		// User doesn't exist. Create new account via OAuth
-		now := time.Now()
-		userID := uuid.New().String()
-
-		user = &model.User{
-			ID:              userID,
-			Email:           email,
-			EmailVerifiedAt: &now, // OAuth provider has verified email
-			CreatedAt:       now,
-			// password_hash is NULL for OAuth accounts
-		}
-
-		err = s.userRepository.Create(user)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create user: %w", err)
-		}
-
-		slog.Info("new OAuth user created", "user_id", userID, "provider", provider)
-		return user, nil
-	}
-
-	// User exists. Ensure email is verified (OAuth provider has verified it)
-	if user.EmailVerifiedAt == nil {
-		now := time.Now()
-		user.EmailVerifiedAt = &now
-		err = s.userRepository.Update(user)
-		if err != nil {
-			slog.Warn("failed to mark email as verified", "error", err, "user_id", user.ID)
-			// Don't fail login
-		}
-	}
-
-	slog.Info("user authenticated via OAuth", "user_id", user.ID, "provider", provider)
-	return user, nil
 }

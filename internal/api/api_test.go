@@ -69,12 +69,12 @@ func TestNoContent(t *testing.T) {
 
 func TestErrorWritesEnvelope(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	Error(recorder, http.StatusConflict, "conflict", "Workspace conflict.")
+	Error(recorder, http.StatusConflict, "conflict", "Account conflict.")
 
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", recorder.Code)
 	}
-	if strings.TrimSpace(recorder.Body.String()) != `{"error":{"code":"conflict","message":"Workspace conflict."}}` {
+	if strings.TrimSpace(recorder.Body.String()) != `{"error":{"code":"conflict","message":"Account conflict."}}` {
 		t.Fatalf("body = %q", recorder.Body.String())
 	}
 }
@@ -101,17 +101,12 @@ func TestServiceErrorMapsKnownErrors(t *testing.T) {
 	}{
 		{service.ErrInvalidCredentials, http.StatusUnauthorized, "invalid_credentials", ""},
 		{fmt.Errorf("login: %w", service.ErrInvalidCredentials), http.StatusUnauthorized, "invalid_credentials", ""},
-		{service.ErrEmailNotVerified, http.StatusForbidden, "email_not_verified", ""},
-		{repository.ErrTokenExpired, http.StatusBadRequest, "invalid_token", ""},
-		{repository.ErrSessionNotFound, http.StatusNotFound, "not_found", ""},
+		{service.ErrTemporaryPassword, http.StatusUnauthorized, "temporary_password_expired", ""},
 		{service.ErrWeakPassword, http.StatusUnprocessableEntity, "validation_failed", "password"},
 		{service.ErrInvalidCurrentPassword, http.StatusUnprocessableEntity, "validation_failed", "current_password"},
-		{service.ErrAdminPermission, http.StatusForbidden, "forbidden", ""},
-		{repository.ErrLastOwner, http.StatusConflict, "last_owner", ""},
-		{repository.ErrAlreadyMember, http.StatusConflict, "already_member", ""},
-		{service.ErrWorkspacePermission, http.StatusForbidden, "forbidden", ""},
-		{repository.ErrWorkspaceInvitationExpired, http.StatusGone, "invitation_unavailable", ""},
-		{repository.ErrFileNotFound, http.StatusNotFound, "not_found", ""},
+		{service.ErrAccountPermission, http.StatusForbidden, "forbidden", ""},
+		{repository.ErrDuplicateEmail, http.StatusConflict, "email_taken", ""},
+		{repository.ErrUserNotFound, http.StatusNotFound, "not_found", ""},
 	}
 	for _, test := range tests {
 		t.Run(test.err.Error(), func(t *testing.T) {

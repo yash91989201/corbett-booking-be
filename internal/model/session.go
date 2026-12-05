@@ -5,23 +5,28 @@ import (
 	"time"
 )
 
+const (
+	SessionPurposeNormal     = "normal"
+	SessionPurposeRestricted = "restricted"
+)
+
 type Session struct {
-	ID                 string    `db:"id"`
-	UserID             string    `db:"user_id"`
-	ImpersonatorUserID *string   `db:"impersonator_user_id"`
-	TokenHash          string    `db:"token_hash"`
-	UserAgent          string    `db:"user_agent"`
-	ExpiresAt          time.Time `db:"expires_at"`
-	LastSeenAt         time.Time `db:"last_seen_at"`
-	CreatedAt          time.Time `db:"created_at"`
+	ID         string    `db:"id"`
+	UserID     string    `db:"user_id"`
+	TokenHash  string    `db:"token_hash"`
+	UserAgent  string    `db:"user_agent"`
+	Purpose    string    `db:"purpose"`
+	ExpiresAt  time.Time `db:"expires_at"`
+	LastSeenAt time.Time `db:"last_seen_at"`
+	CreatedAt  time.Time `db:"created_at"`
 }
 
 func (s *Session) IsExpired(now time.Time) bool {
 	return !s.ExpiresAt.After(now)
 }
 
-func (s *Session) IsImpersonating() bool {
-	return s != nil && s.ImpersonatorUserID != nil && *s.ImpersonatorUserID != ""
+func (s *Session) IsRestricted() bool {
+	return s != nil && s.Purpose == SessionPurposeRestricted
 }
 
 func (s Session) DisplayName() string {

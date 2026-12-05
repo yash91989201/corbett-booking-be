@@ -43,7 +43,7 @@ func TestCSRFProtectionAcceptsHeaderAndFormTokens(t *testing.T) {
 		{
 			name: "header",
 			request: func() *http.Request {
-				request := httptest.NewRequest(http.MethodPatch, "/app/acme/profile/name", nil)
+				request := httptest.NewRequest(http.MethodPost, "/api/v1/account/password", nil)
 				request.Header.Set(csrfHeader, token)
 				return request
 			},
@@ -52,7 +52,7 @@ func TestCSRFProtectionAcceptsHeaderAndFormTokens(t *testing.T) {
 			name: "form",
 			request: func() *http.Request {
 				form := url.Values{csrfFormField: {token}}
-				request := httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(form.Encode()))
+				request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader(form.Encode()))
 				request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				return request
 			},
@@ -84,7 +84,7 @@ func TestCSRFProtectionAcceptsHeaderAndFormTokens(t *testing.T) {
 
 func TestCSRFProtectionRejectsMissingOrMismatchedToken(t *testing.T) {
 	for _, submittedToken := range []string{"", generateCSRFToken()} {
-		request := httptest.NewRequest(http.MethodDelete, "/app/acme/settings/sessions", nil)
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/account/password", nil)
 		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: generateCSRFToken()})
 		if submittedToken != "" {
 			request.Header.Set(csrfHeader, submittedToken)

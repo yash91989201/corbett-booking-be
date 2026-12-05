@@ -12,21 +12,31 @@ import (
 // User is the public JSON shape of an account. It never carries the password
 // hash or any token.
 type User struct {
-	ID          string    `json:"id"`
-	Email       string    `json:"email"`
-	Name        string    `json:"name"`
-	PasswordSet bool      `json:"password_set"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID                 string    `json:"id"`
+	Email              string    `json:"email"`
+	Name               string    `json:"name"`
+	PasswordSet        bool      `json:"password_set"`
+	Role               string    `json:"role,omitempty"`
+	WhatsAppNumber     *string   `json:"whatsapp_number,omitempty"`
+	MustChangePassword bool      `json:"must_change_password"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // NewUser converts a user model into its public JSON shape.
 func NewUser(user *model.User) User {
+	role := ""
+	if user.Role != nil {
+		role = *user.Role
+	}
 	return User{
-		ID:          user.ID,
-		Email:       user.Email,
-		Name:        user.Name,
-		PasswordSet: user.HasPassword(),
-		CreatedAt:   user.CreatedAt.UTC(),
+		ID:                 user.ID,
+		Email:              user.Email,
+		Name:               user.Name,
+		PasswordSet:        user.HasPassword(),
+		Role:               role,
+		WhatsAppNumber:     user.WhatsAppNumber,
+		MustChangePassword: user.MustChangePassword(),
+		CreatedAt:          user.CreatedAt.UTC(),
 	}
 }
 

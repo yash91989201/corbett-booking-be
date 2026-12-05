@@ -1,8 +1,6 @@
 package middleware
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -10,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
 )
 
 // RateLimiter tracks request counts per IP address
@@ -155,67 +151,6 @@ func RateLimitAuth(clientIPs ClientIPResolver) func(http.HandlerFunc) http.Handl
 			next(w, r)
 		}
 	}
-}
-
-// RateLimitAuthEmail limits authentication email delivery by client and recipient.
-func RateLimitAuthEmail(clientIPs ClientIPResolver) func(http.HandlerFunc) http.HandlerFunc {
-	return rateLimitAuthEmail(clientIPs, NewRateLimiter(10, time.Hour), NewRateLimiter(3, time.Hour))
-}
-
-func rateLimitAuthEmail(clientIPs ClientIPResolver, ipLimiter, recipientLimiter *RateLimiter) func(http.HandlerFunc) http.HandlerFunc {
-	return func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			ip := clientIPs.ClientIP(r)
-			if !ipLimiter.Allow(ip) {
-				slog.Warn("authentication email rate limit exceeded", "ip", ip, "path", r.URL.Path)
-				writeRateLimitError(w, r, ipLimiter)
-				return
-			}
-
-			email := requestEmail(r)
-			if email != "" && !recipientLimiter.Allow(rateLimitEmailKey(email)) {
-				slog.Warn("authentication email recipient rate limit exceeded", "path", r.URL.Path)
-				writeRateLimitError(w, r, recipientLimiter)
-				return
-			}
-
-			next(w, r)
-		}
-	}
-}
-
-// RateLimitUserEmailChanges limits verification email delivery per signed-in user.
-func RateLimitUserEmailChanges() func(http.HandlerFunc) http.HandlerFunc {
-	return rateLimitUserEmailChanges(NewRateLimiter(5, time.Hour), NewRateLimiter(3, time.Hour))
-}
-
-func rateLimitUserEmailChanges(userLimiter, recipientLimiter *RateLimiter) func(http.HandlerFunc) http.HandlerFunc {
-	return func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			user := ctxkeys.User(r.Context())
-			if user == nil {
-				next(w, r)
-				return
-			}
-			if !userLimiter.Allow(user.ID) {
-				slog.Warn("email change rate limit exceeded", "user_id", user.ID)
-				writeRateLimitError(w, r, userLimiter)
-				return
-			}
-			email := requestEmail(r)
-			if email != "" && !recipientLimiter.Allow(rateLimitEmailKey(email)) {
-				slog.Warn("email change recipient rate limit exceeded", "user_id", user.ID)
-				writeRateLimitError(w, r, recipientLimiter)
-				return
-			}
-			next(w, r)
-		}
-	}
-}
-
-func rateLimitEmailKey(email string) string {
-	sum := sha256.Sum256([]byte(email))
-	return hex.EncodeToString(sum[:])
 }
 
 func writeRateLimitError(w http.ResponseWriter, r *http.Request, limiter *RateLimiter) {

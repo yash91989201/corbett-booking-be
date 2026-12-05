@@ -53,7 +53,7 @@ func serveSPA(handler http.Handler, method, target string) *httptest.ResponseRec
 
 func TestSPAServesIndexForPages(t *testing.T) {
 	t.Parallel()
-	handler := NewSPA(testBuild(), SPAConfig{})
+	handler := NewSPA(testBuild())
 
 	for _, target := range []string{"/", "/app", "/app/settings", "/app/acme/settings/", "/auth/magic-link/0123abcd", "/nope", "/index.html", "/_app/immutable"} {
 		t.Run(target, func(t *testing.T) {
@@ -74,7 +74,7 @@ func TestSPAServesIndexForPages(t *testing.T) {
 
 func TestSPAAnswersHeadWithoutBody(t *testing.T) {
 	t.Parallel()
-	recorder := serveSPA(NewSPA(testBuild(), SPAConfig{}), http.MethodHead, "/app/settings")
+	recorder := serveSPA(NewSPA(testBuild()), http.MethodHead, "/app/settings")
 
 	if recorder.Code != http.StatusOK || recorder.Body.Len() != 0 {
 		t.Fatalf("status = %d, body = %q", recorder.Code, recorder.Body.String())
@@ -85,7 +85,7 @@ func TestSPAAnswersHeadWithoutBody(t *testing.T) {
 func TestSPARejectsOtherMethods(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		recorder := serveSPA(NewSPA(testBuild(), SPAConfig{}), method, "/app/settings")
+		recorder := serveSPA(NewSPA(testBuild()), method, "/app/settings")
 
 		if recorder.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("%s status = %d, want 405", method, recorder.Code)
@@ -99,7 +99,7 @@ func TestSPARejectsOtherMethods(t *testing.T) {
 
 func TestSPAServesFiles(t *testing.T) {
 	t.Parallel()
-	handler := NewSPA(testBuild(), SPAConfig{})
+	handler := NewSPA(testBuild())
 	tests := []struct {
 		target      string
 		body        string
@@ -128,7 +128,7 @@ func TestSPAServesFiles(t *testing.T) {
 
 func TestSPAAnswersMissingFilesWith404(t *testing.T) {
 	t.Parallel()
-	handler := NewSPA(testBuild(), SPAConfig{})
+	handler := NewSPA(testBuild())
 
 	for _, target := range []string{"/nope.js", "/app/nope.css", "/_app/immutable/entry/gone.js", "/.gitkeep", "/_app/immutable/.hidden.js", "/_app.d/"} {
 		t.Run(target, func(t *testing.T) {
@@ -149,9 +149,9 @@ func TestSPAAnswersMissingFilesWith404(t *testing.T) {
 // the Go server, even for methods and subpaths that have no route.
 func TestSPANeverAnswersServerPaths(t *testing.T) {
 	t.Parallel()
-	handler := NewSPA(testBuild(), SPAConfig{})
+	handler := NewSPA(testBuild())
 
-	for _, target := range []string{"/api", "/api/", "/api/v1/nope", "/mcp", "/mcp/x", "/healthz", "/auth/google", "/auth/google/callback", "/auth/github", "/auth/github/callback"} {
+	for _, target := range []string{"/api", "/api/", "/api/v1/nope", "/healthz"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			t.Run(method+" "+target, func(t *testing.T) {
 				t.Parallel()
@@ -174,11 +174,11 @@ func TestSPANeverAnswersServerPaths(t *testing.T) {
 
 func TestSPAPolicyHashesInlineScripts(t *testing.T) {
 	t.Parallel()
-	recorder := serveSPA(NewSPA(testBuild(), SPAConfig{}), http.MethodGet, "/app")
+	recorder := serveSPA(NewSPA(testBuild()), http.MethodGet, "/app")
 
 	want := "default-src 'self'; script-src 'self' " + testScriptHash(testInlineScript) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	expectHeader(t, recorder, "Content-Security-Policy", want)
-	file := serveSPA(NewSPA(testBuild(), SPAConfig{}), http.MethodGet, "/_app/immutable/entry/start.abc.js")
+	file := serveSPA(NewSPA(testBuild()), http.MethodGet, "/_app/immutable/entry/start.abc.js")
 	expectHeader(t, file, "Content-Security-Policy", want)
 }
 
@@ -199,23 +199,13 @@ func TestInlineScriptHashes(t *testing.T) {
 	}
 }
 
-func TestSPAPolicyAllowsStorageImages(t *testing.T) {
-	t.Parallel()
-	recorder := serveSPA(NewSPA(testBuild(), SPAConfig{S3Endpoint: "http://localhost:9000"}), http.MethodGet, "/app/settings")
-
-	policy := recorder.Header().Get("Content-Security-Policy")
-	if !strings.Contains(policy, "; img-src 'self' data: https: http://localhost:9000; ") {
-		t.Fatalf("Content-Security-Policy = %q", policy)
-	}
-}
-
 func TestSPAWithoutBuildAnswers503(t *testing.T) {
 	t.Parallel()
 	build := fstest.MapFS{
 		".gitkeep":         {Data: []byte{}},
 		"_app/version.txt": {Data: []byte("1")},
 	}
-	handler := NewSPA(build, SPAConfig{})
+	handler := NewSPA(build)
 
 	page := serveSPA(handler, http.MethodGet, "/app/settings")
 	if page.Code != http.StatusServiceUnavailable {

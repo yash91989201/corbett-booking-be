@@ -17,15 +17,9 @@ import (
 	"github.com/yash91989201/corbett-booking-be/internal/middleware"
 )
 
-// SPAConfig holds the runtime values the SvelteKit app policy needs.
-type SPAConfig struct {
-	// S3Endpoint is added to img-src so avatars from storage load.
-	S3Endpoint string
-}
-
 // spaReservedPaths belong to the Go server. The app never answers them, even
 // for a method or a subpath the server has no route for.
-var spaReservedPaths = []string{"/api", "/mcp", "/uploads", "/healthz", "/auth/google", "/auth/github"}
+var spaReservedPaths = []string{"/api", "/healthz"}
 
 var (
 	inlineScriptPattern = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script`)
@@ -42,26 +36,23 @@ type spaHandler struct {
 
 // NewSPA serves the SvelteKit build in files. Without index.html, pages
 // answer 503 until the app is built, and files are still served.
-func NewSPA(files fs.FS, cfg SPAConfig) http.Handler {
+func NewSPA(files fs.FS) http.Handler {
 	index, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		slog.Warn("web/build has no index.html, pages answer 503. Run task build or task dev.", "error", err)
 		index = nil
 	}
-	return &spaHandler{files: files, index: index, policy: spaPolicy(index, cfg)}
+	return &spaHandler{files: files, index: index, policy: spaPolicy(index)}
 }
 
 // spaPolicy allows the app's own files, the inline scripts of index.html by
 // their hash, and nothing from other origins except images.
-func spaPolicy(index []byte, cfg SPAConfig) string {
+func spaPolicy(index []byte) string {
 	scriptSources := []string{"script-src 'self'"}
 	for _, hash := range inlineScriptHashes(index) {
 		scriptSources = append(scriptSources, "'sha256-"+hash+"'")
 	}
 	imageSources := "img-src 'self' data: https:"
-	if cfg.S3Endpoint != "" {
-		imageSources += " " + cfg.S3Endpoint
-	}
 	return strings.Join([]string{
 		"default-src 'self'",
 		strings.Join(scriptSources, " "),

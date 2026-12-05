@@ -1,16 +1,10 @@
 package middleware
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"net/url"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
-	"github.com/yash91989201/corbett-booking-be/internal/model"
 )
 
 func TestRateLimiterEnforcesLimitPerIP(t *testing.T) {
@@ -24,79 +18,6 @@ func TestRateLimiterEnforcesLimitPerIP(t *testing.T) {
 	}
 	if !limiter.Allow("192.0.2.2") {
 		t.Fatal("RateLimiter leaked limits across IP addresses")
-	}
-}
-
-func TestAuthEmailRateLimitIsScopedByIPAndNormalizedRecipient(t *testing.T) {
-	ipLimiter := NewRateLimiter(3, time.Hour)
-	recipientLimiter := NewRateLimiter(2, time.Hour)
-	t.Cleanup(ipLimiter.Close)
-	t.Cleanup(recipientLimiter.Close)
-	handler := rateLimitAuthEmail(NewClientIPResolver(nil), ipLimiter, recipientLimiter)(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	request := func(ip, email string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/auth/magic-link", strings.NewReader("email="+url.QueryEscape(email)))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.RemoteAddr = ip + ":1234"
-		recorder := httptest.NewRecorder()
-		handler(recorder, req)
-		return recorder
-	}
-
-	if recorder := request("192.0.2.1", "Reader@Example.com"); recorder.Code != http.StatusNoContent {
-		t.Fatalf("first request status = %d", recorder.Code)
-	}
-	if recorder := request("192.0.2.2", " reader@example.com "); recorder.Code != http.StatusNoContent {
-		t.Fatalf("second request status = %d", recorder.Code)
-	}
-	if recorder := request("192.0.2.3", "READER@example.com"); recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") != "3600" {
-		t.Fatalf("recipient-limited status = %d, Retry-After = %q", recorder.Code, recorder.Header().Get("Retry-After"))
-	}
-	if recorder := request("192.0.2.1", "other-1@example.com"); recorder.Code != http.StatusNoContent {
-		t.Fatalf("same IP second recipient status = %d", recorder.Code)
-	}
-	if recorder := request("192.0.2.1", "other-2@example.com"); recorder.Code != http.StatusNoContent {
-		t.Fatalf("same IP third recipient status = %d", recorder.Code)
-	}
-	if recorder := request("192.0.2.1", "other-3@example.com"); recorder.Code != http.StatusTooManyRequests {
-		t.Fatalf("IP-limited status = %d", recorder.Code)
-	}
-}
-
-func TestEmailChangeRateLimitIsScopedByUser(t *testing.T) {
-	userLimiter := NewRateLimiter(2, time.Hour)
-	recipientLimiter := NewRateLimiter(2, time.Hour)
-	t.Cleanup(userLimiter.Close)
-	t.Cleanup(recipientLimiter.Close)
-	handler := rateLimitUserEmailChanges(userLimiter, recipientLimiter)(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	request := func(userID, email string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPatch, "/app/workspace/account/email", strings.NewReader("email="+url.QueryEscape(email)))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(ctxkeys.WithUser(req.Context(), &model.User{ID: userID}))
-		recorder := httptest.NewRecorder()
-		handler(recorder, req)
-		return recorder
-	}
-
-	if request("user-1", "first@example.com").Code != http.StatusNoContent || request("user-1", "second@example.com").Code != http.StatusNoContent {
-		t.Fatal("email change limiter rejected a request below the limit")
-	}
-	if recorder := request("user-1", "third@example.com"); recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") != "3600" {
-		t.Fatalf("limited status = %d, Retry-After = %q", recorder.Code, recorder.Header().Get("Retry-After"))
-	}
-	if recorder := request("user-2", "victim@example.com"); recorder.Code != http.StatusNoContent {
-		t.Fatalf("different user status = %d", recorder.Code)
-	}
-	if recorder := request("user-3", " VICTIM@example.com "); recorder.Code != http.StatusNoContent {
-		t.Fatalf("second recipient request status = %d", recorder.Code)
-	}
-	if recorder := request("user-4", "victim@example.com"); recorder.Code != http.StatusTooManyRequests {
-		t.Fatalf("recipient-limited status = %d", recorder.Code)
 	}
 }
 
