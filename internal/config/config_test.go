@@ -68,6 +68,18 @@ func TestLoadRequiresStorageConfigurationWhenIncluded(t *testing.T) {
 	}
 }
 
+func TestLoadAllowsLocalStorageWithoutS3(t *testing.T) {
+	setCoreEnvironment(t)
+	t.Setenv("STORAGE_DRIVER", "local")
+	t.Setenv("STORAGE_LOCAL_DIR", "./uploads")
+	t.Setenv("S3_REGION", "")
+	t.Setenv("S3_BUCKET", "")
+
+	if _, err := Load(); err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+}
+
 func TestLoadRejectsPartialStorageCredentials(t *testing.T) {
 	setCoreEnvironment(t)
 	t.Setenv("S3_REGION", "auto")
@@ -166,6 +178,8 @@ func setCoreEnvironment(t *testing.T) {
 		"GITHUB_CLIENT_ID",
 		"GITHUB_CLIENT_SECRET",
 		"EMAIL_FROM",
+		"STORAGE_DRIVER",
+		"STORAGE_LOCAL_DIR",
 		"S3_REGION",
 		"S3_BUCKET",
 		"S3_ACCESS_KEY",

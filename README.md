@@ -10,7 +10,7 @@ Visit [goilerplate.com/docs](https://goilerplate.com/docs).
 
 Copy `.env.example` to `.env`. The generated example is the complete Env contract for this project's selected features.
 
-Brand identity lives in `internal/brand`. The framework, database and included modules live in generated Go source. Env contains only deployment coordinates, external IDs, operator switches, and secrets. Email messages are logged; wire a delivery transport before production.
+Brand identity lives in `internal/brand`. The framework, database and included modules live in generated Go source. Env contains only deployment coordinates, external IDs, operator switches, and secrets. Local development stores uploads under `uploads/`; set `STORAGE_DRIVER=s3` and the S3 settings for production. Email messages are logged; wire a delivery transport before production.
 
 ## JSON API
 

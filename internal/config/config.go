@@ -59,6 +59,8 @@ type Config struct {
 	CORSAllowedOrigins []string
 
 	// Storage
+	StorageDriver          string
+	StorageLocalDir        string
 	S3Region               string
 	S3Bucket               string
 	S3AccessKey            string
@@ -117,6 +119,8 @@ func Load() (*Config, error) {
 		LogHTTP: r.boolean("LOG_HTTP", true),
 
 		CORSAllowedOrigins:     r.origins("CORS_ALLOWED_ORIGINS"),
+		StorageDriver:          r.string("STORAGE_DRIVER", "s3"),
+		StorageLocalDir:        r.string("STORAGE_LOCAL_DIR", "./uploads"),
 		S3Region:               r.string("S3_REGION", ""),
 		S3Bucket:               r.string("S3_BUCKET", ""),
 		S3AccessKey:            r.string("S3_ACCESS_KEY", ""),
@@ -158,7 +162,12 @@ func (c *Config) validate() []error {
 	} else if _, err := mail.ParseAddress(c.EmailFrom); err != nil {
 		errs = append(errs, errors.New("EMAIL_FROM must be a valid email address"))
 	}
-	{
+	switch c.StorageDriver {
+	case "local":
+		if c.StorageLocalDir == "" {
+			errs = append(errs, errors.New("STORAGE_LOCAL_DIR is required when STORAGE_DRIVER is local"))
+		}
+	case "s3":
 		required := []struct {
 			key   string
 			value string
@@ -168,12 +177,14 @@ func (c *Config) validate() []error {
 		}
 		for _, field := range required {
 			if field.value == "" {
-				errs = append(errs, fmt.Errorf("%s is required when storage is included", field.key))
+				errs = append(errs, fmt.Errorf("%s is required when STORAGE_DRIVER is s3", field.key))
 			}
 		}
 		if (c.S3AccessKey == "") != (c.S3SecretKey == "") {
 			errs = append(errs, errors.New("storage credentials require both S3_ACCESS_KEY and S3_SECRET_KEY"))
 		}
+	default:
+		errs = append(errs, errors.New("STORAGE_DRIVER must be \"local\" or \"s3\""))
 	}
 
 	return errs

@@ -57,6 +57,9 @@ func SetupRoutes(app *app.App) http.Handler {
 		mux.HandleFunc(route.Pattern, route.Handler)
 	}
 	mux.HandleFunc("/api/", middleware.APINotFound)
+	if app.Cfg.StorageDriver == "local" {
+		mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(app.Cfg.StorageLocalDir))))
+	}
 	build, _ := fs.Sub(web.Build, "build")
 	spa := NewSPA(build, SPAConfig{
 		S3Endpoint: app.Cfg.S3Endpoint,

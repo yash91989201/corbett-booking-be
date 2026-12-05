@@ -9,7 +9,7 @@ Add project-specific rules here. Keep generated defaults below this section easy
 - Go 1.26 with the standard library `net/http` router.
 - SvelteKit: a static single-page app in `web/` that the Go binary embeds and serves on the same origin as the JSON API under `/api/v1`.
 - sqlx with raw SQL and PostgreSQL.
-- S3-compatible object storage.
+- Local uploads in development; S3-compatible object storage in production.
 
 ## House rules
 
@@ -81,7 +81,7 @@ Tenant-owned data is scoped by `workspace_id`. Load workspace context with `midd
 - `internal/db/migrations` contains the Goose schema.
 - `internal/service/mailer` contains the log mailer used for email content.
 - `internal/service/workspace.go` owns workspaces, roles, invitations, and tenant audit history.
-- `internal/storage` and `internal/service/file.go` own file storage.
+- `internal/storage` and `internal/service/file.go` own file storage: local disk in development, S3 in production.
 
 ## Included product surface
 This project includes a SvelteKit app on a JSON API with authentication by email links and passwords, email verification, password recovery, revocable database sessions, account settings with personal API tokens, security headers, structured logging, and operator Admin pages.
