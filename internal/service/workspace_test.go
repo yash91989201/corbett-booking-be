@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -18,28 +17,10 @@ func TestWorkspaceServiceInvitationFlowAndMultipleWorkspaces(t *testing.T) {
 	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "service-owner", Email: "owner@example.com", Name: "Owner"})
 	invitee := createWorkspaceTestUser(t, database, "invited-user", "invited@example.com")
 
-	if err := workspaces.Invite(owner.WorkspaceMember, owner.Workspace, invitee.Email, model.WorkspaceRoleMember); !errors.Is(err, repository.ErrSeatLimit) {
-		t.Fatalf("Invite() on full Free workspace error = %v, want ErrSeatLimit", err)
-	}
-	owner.Subscription.PlanID = model.SubscriptionPlanPro
-	if err := repository.NewSubscriptionRepository(database).Update(owner.Subscription); err != nil {
-		t.Fatalf("upgrade owner workspace: %v", err)
-	}
 	if err := workspaces.Invite(owner.WorkspaceMember, owner.Workspace, invitee.Email, model.WorkspaceRoleMember); err != nil {
-		t.Fatalf("Invite() with available seat error = %v", err)
+		t.Fatalf("Invite() error = %v", err)
 	}
 	token := invitationTokenFromLastEmail(t, mailer)
-	owner.Subscription.PlanID = model.SubscriptionPlanFree
-	if err := repository.NewSubscriptionRepository(database).Update(owner.Subscription); err != nil {
-		t.Fatalf("downgrade owner workspace: %v", err)
-	}
-	if _, err := workspaces.AcceptInvitation(token, invitee); !errors.Is(err, repository.ErrSeatLimit) {
-		t.Fatalf("AcceptInvitation() after downgrade error = %v, want ErrSeatLimit", err)
-	}
-	owner.Subscription.PlanID = model.SubscriptionPlanPro
-	if err := repository.NewSubscriptionRepository(database).Update(owner.Subscription); err != nil {
-		t.Fatalf("restore owner workspace plan: %v", err)
-	}
 	joined, err := workspaces.AcceptInvitation(token, invitee)
 	if err != nil {
 		t.Fatalf("AcceptInvitation() error = %v", err)
@@ -79,15 +60,12 @@ func TestWorkspaceServiceInvitationFlowAndMultipleWorkspaces(t *testing.T) {
 	if _, _, err := workspaces.BySlugForUser(multi.Workspace.Slug, owner.User.ID); !errors.Is(err, repository.ErrWorkspaceNotFound) {
 		t.Fatalf("cross-workspace access error = %v, want ErrWorkspaceNotFound", err)
 	}
-	if err := workspaces.RecordBillingAction(owner.Workspace.ID, owner.User.ID, "billing.checkout_started"); err != nil {
-		t.Fatalf("RecordBillingAction() error = %v", err)
-	}
 
 	events, err := workspaces.AuditEvents(owner.Workspace.ID)
 	if err != nil {
 		t.Fatalf("AuditEvents() error = %v", err)
 	}
-	if !hasAuditAction(events, "workspace.invitation.sent") || !hasAuditAction(events, "workspace.invitation.accepted") || !hasAuditAction(events, "billing.checkout_started") {
+	if !hasAuditAction(events, "workspace.invitation.sent") || !hasAuditAction(events, "workspace.invitation.accepted") {
 		t.Fatalf("audit events = %#v", events)
 	}
 }
@@ -95,10 +73,6 @@ func TestWorkspaceServiceInvitationFlowAndMultipleWorkspaces(t *testing.T) {
 func TestWorkspaceServiceRoleBoundaries(t *testing.T) {
 	database, workspaces, mailer := workspaceTestService(t)
 	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "roles-owner", Email: "owner@example.com", Name: "Owner"})
-	owner.Subscription.PlanID = model.SubscriptionPlanPro
-	if err := repository.NewSubscriptionRepository(database).Update(owner.Subscription); err != nil {
-		t.Fatalf("upgrade owner workspace: %v", err)
-	}
 	admin := createWorkspaceTestUser(t, database, "roles-admin", "admin@example.com")
 	member := createWorkspaceTestUser(t, database, "roles-member", "member@example.com")
 
@@ -193,40 +167,11 @@ func TestWorkspaceNameRejectsControlCharacters(t *testing.T) {
 	}
 }
 
-func TestWorkspaceDeletionRequiresBillingToEnd(t *testing.T) {
+func TestWorkspaceDeleteRetainsAuditEvent(t *testing.T) {
 	database, workspaces, _ := workspaceTestService(t)
-	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "delete-billing-owner", Name: "Owner"})
-	subscriptions := repository.NewSubscriptionRepository(database)
-	providerSubscriptionID := "provider-subscription-1"
-	owner.Subscription.PlanID = model.SubscriptionPlanPro
-	owner.Subscription.Provider = model.ProviderStripe
-	owner.Subscription.ProviderSubscriptionID = &providerSubscriptionID
-	if err := subscriptions.Update(owner.Subscription); err != nil {
-		t.Fatalf("activate paid subscription: %v", err)
-	}
-
-	if err := workspaces.Delete(owner.WorkspaceMember, owner.Workspace); !errors.Is(err, ErrActiveSubscription) {
-		t.Fatalf("Delete() active subscription error = %v, want ErrActiveSubscription", err)
-	}
-	if _, err := repository.NewWorkspaceRepository(database).ByID(owner.Workspace.ID); err != nil {
-		t.Fatalf("active workspace was deleted: %v", err)
-	}
-
-	ended := time.Now().Add(-time.Hour)
-	owner.Subscription.Status = model.SubscriptionStatusCancelled
-	owner.Subscription.CurrentPeriodEnd = &ended
-	if err := subscriptions.Update(owner.Subscription); err != nil {
-		t.Fatalf("expire paid subscription: %v", err)
-	}
-	if err := workspaces.Delete(owner.WorkspaceMember, owner.Workspace); !errors.Is(err, ErrActiveSubscription) {
-		t.Fatalf("Delete() expired local access with provider subscription error = %v, want ErrActiveSubscription", err)
-	}
-	owner.Subscription.ProviderSubscriptionID = nil
-	if err := subscriptions.Update(owner.Subscription); err != nil {
-		t.Fatalf("clear provider subscription: %v", err)
-	}
+	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "delete-owner", Name: "Owner"})
 	if err := workspaces.Delete(owner.WorkspaceMember, owner.Workspace); err != nil {
-		t.Fatalf("Delete() after provider subscription ended error = %v", err)
+		t.Fatalf("Delete() error = %v", err)
 	}
 	if _, err := repository.NewWorkspaceRepository(database).ByID(owner.Workspace.ID); !errors.Is(err, repository.ErrWorkspaceNotFound) {
 		t.Fatalf("deleted workspace lookup error = %v, want ErrWorkspaceNotFound", err)
@@ -240,83 +185,10 @@ func TestWorkspaceDeletionRequiresBillingToEnd(t *testing.T) {
 	}
 }
 
-func TestPendingCheckoutBlocksWorkspaceDeletion(t *testing.T) {
-	database, workspaces, _ := workspaceTestService(t)
-	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "pending-checkout-owner", Name: "Owner"})
-	subscriptions := NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
-	pendingUntil := time.Now().Add(time.Hour)
-	if _, _, _, err := subscriptions.BeginCheckout(owner.Workspace.ID, model.ProviderStripe, model.SubscriptionPlanPro, model.SubscriptionIntervalMonthly, pendingUntil.Add(-time.Minute), pendingUntil); err != nil {
-		t.Fatalf("BeginCheckout() error = %v", err)
-	}
-	if err := workspaces.Delete(owner.WorkspaceMember, owner.Workspace); !errors.Is(err, ErrActiveSubscription) {
-		t.Fatalf("Delete() pending checkout error = %v, want ErrActiveSubscription", err)
-	}
-	if _, err := database.Exec(`UPDATE subscriptions SET checkout_pending_until = $1 WHERE workspace_id = $2`, time.Now().Add(-time.Minute), owner.Workspace.ID); err != nil {
-		t.Fatalf("expire checkout marker: %v", err)
-	}
-	if err := workspaces.Delete(owner.WorkspaceMember, owner.Workspace); err != nil {
-		t.Fatalf("Delete() after checkout failure error = %v", err)
-	}
-}
-
-func TestConcurrentPaidWebhookAndDeletionKeepWorkspaceRecoverable(t *testing.T) {
-	database, workspaces, _ := workspaceTestService(t)
-	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "webhook-delete-owner", Name: "Owner"})
-	subscriptions := NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
-	pendingUntil := time.Now().Add(time.Hour)
-	if _, _, _, err := subscriptions.BeginCheckout(owner.Workspace.ID, model.ProviderStripe, model.SubscriptionPlanPro, model.SubscriptionIntervalMonthly, pendingUntil.Add(-time.Minute), pendingUntil); err != nil {
-		t.Fatalf("BeginCheckout() error = %v", err)
-	}
-	providerSubscriptionID := "concurrent-provider-subscription"
-	owner.Subscription.PlanID = model.SubscriptionPlanPro
-	owner.Subscription.Provider = model.ProviderPolar
-	owner.Subscription.ProviderSubscriptionID = &providerSubscriptionID
-	owner.Subscription.ClearCheckout()
-
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	var wait sync.WaitGroup
-	wait.Add(2)
-	go func() {
-		defer wait.Done()
-		<-start
-		results <- subscriptions.UpdateSubscription(owner.Subscription)
-	}()
-	go func() {
-		defer wait.Done()
-		<-start
-		results <- workspaces.Delete(owner.WorkspaceMember, owner.Workspace)
-	}()
-	close(start)
-	wait.Wait()
-	close(results)
-
-	successes := 0
-	billingBlocks := 0
-	for err := range results {
-		switch {
-		case err == nil:
-			successes++
-		case errors.Is(err, ErrActiveSubscription):
-			billingBlocks++
-		default:
-			t.Fatalf("concurrent billing result = %v", err)
-		}
-	}
-	if successes != 1 || billingBlocks != 1 {
-		t.Fatalf("successes = %d, billing blocks = %d", successes, billingBlocks)
-	}
-	stored, err := repository.NewSubscriptionRepository(database).ByWorkspaceID(owner.Workspace.ID)
-	if err != nil || stored.PlanID != model.SubscriptionPlanPro || valueOrEmpty(stored.ProviderSubscriptionID) != providerSubscriptionID {
-		t.Fatalf("stored subscription = %#v, error = %v", stored, err)
-	}
-}
-
 func workspaceTestService(t *testing.T) (*sqlx.DB, *WorkspaceService, *testutil.MemoryMailer) {
 	t.Helper()
 	database := testutil.NewDatabase(t)
 	users := repository.NewUserRepository(database)
-	subscriptions := NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
 	mailer := testutil.NewMemoryMailer()
 	email := NewEmailService(mailer, "https://app.example.com", "Test App")
 	workspaces := NewWorkspaceService(
@@ -325,7 +197,6 @@ func workspaceTestService(t *testing.T) (*sqlx.DB, *WorkspaceService, *testutil.
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		users,
-		subscriptions,
 		email,
 	)
 	return database, workspaces, mailer
@@ -367,13 +238,6 @@ func hasAuditAction(events []model.WorkspaceAuditEvent, action string) bool {
 		}
 	}
 	return false
-}
-
-func valueOrEmpty(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 func TestWorkspaceSlugIsShortAndReadable(t *testing.T) {

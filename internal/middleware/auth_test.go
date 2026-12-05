@@ -22,7 +22,7 @@ func TestAuthMiddlewareLoadsAuthenticatedContext(t *testing.T) {
 		Password: "correct horse battery staple",
 		Verified: true,
 	})
-	authService, userService, _ := authenticationServices(database)
+	authService, userService := authenticationServices(database)
 
 	loginRecorder := httptest.NewRecorder()
 	loginRequest := httptest.NewRequest(http.MethodGet, "/auth", nil)
@@ -45,9 +45,6 @@ func TestAuthMiddlewareLoadsAuthenticatedContext(t *testing.T) {
 		if user.Name != fixture.User.Name {
 			t.Fatalf("context user name = %q", user.Name)
 		}
-		if ctxkeys.Subscription(r.Context()) != nil {
-			t.Fatal("global authentication middleware loaded a workspace subscription")
-		}
 		if currentSession == nil || currentSession.ID != session.ID {
 			t.Fatalf("context session = %#v", currentSession)
 		}
@@ -67,7 +64,7 @@ func TestAuthMiddlewareLoadsAuthenticatedContext(t *testing.T) {
 
 func TestAuthMiddlewareClearsInvalidSessionAndContinuesAsGuest(t *testing.T) {
 	database := testutil.NewDatabase(t)
-	authService, userService, _ := authenticationServices(database)
+	authService, userService := authenticationServices(database)
 	var authenticated bool
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authenticated = ctxkeys.User(r.Context()) != nil
@@ -92,7 +89,7 @@ func TestAuthMiddlewarePrefersImpersonationAndFallsBackToOperator(t *testing.T) 
 	database := testutil.NewDatabase(t)
 	operator := testutil.SeedUser(t, database, testutil.UserOptions{ID: "middleware-operator", Email: "operator@example.com", Name: "Operator", Verified: true})
 	target := testutil.SeedUser(t, database, testutil.UserOptions{ID: "middleware-target", Email: "target@example.com", Name: "Target"})
-	authService, userService, _ := authenticationServices(database)
+	authService, userService := authenticationServices(database)
 
 	operatorRecorder := httptest.NewRecorder()
 	operatorRequest := httptest.NewRequest(http.MethodGet, "/auth", nil)
@@ -172,8 +169,6 @@ func TestBlockImpersonatedWrites(t *testing.T) {
 		wantCalled bool
 	}{
 		{http.MethodGet, "/app/workspace/settings", http.StatusNoContent, true},
-		{http.MethodGet, "/app/workspace/billing/manage", http.StatusForbidden, false},
-		{http.MethodHead, "/app/workspace/billing/manage", http.StatusForbidden, false},
 		{http.MethodGet, "/auth/google/callback", http.StatusForbidden, false},
 		{http.MethodGet, "/auth/magic-link/token", http.StatusForbidden, false},
 		{http.MethodGet, "/assets/app.css", http.StatusNoContent, true},
@@ -203,14 +198,12 @@ func TestWithWorkspaceLoadsWorkspaceAndRejectsCrossTenantAccess(t *testing.T) {
 	alice := testutil.SeedUser(t, database, testutil.UserOptions{ID: "scope-alice", Name: "Alice"})
 	bob := testutil.SeedUser(t, database, testutil.UserOptions{ID: "scope-bob", Name: "Bob"})
 	users := repository.NewUserRepository(database)
-	subscriptions := service.NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
 	workspaces := service.NewWorkspaceService(
 		repository.NewWorkspaceRepository(database),
 		repository.NewWorkspaceMemberRepository(database),
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		users,
-		subscriptions,
 		service.NewEmailService(testutil.NewMemoryMailer(), "http://localhost:8090", "Test App"),
 	)
 
@@ -220,9 +213,6 @@ func TestWithWorkspaceLoadsWorkspaceAndRejectsCrossTenantAccess(t *testing.T) {
 		}
 		if ctxkeys.WorkspaceMember(r.Context()).UserID != alice.User.ID {
 			t.Fatalf("member context = %#v", ctxkeys.WorkspaceMember(r.Context()))
-		}
-		if ctxkeys.Subscription(r.Context()).WorkspaceID != alice.Workspace.ID {
-			t.Fatalf("subscription context = %#v", ctxkeys.Subscription(r.Context()))
 		}
 		if len(ctxkeys.Workspaces(r.Context())) != 1 {
 			t.Fatalf("workspace switcher entries = %#v", ctxkeys.Workspaces(r.Context()))
@@ -234,7 +224,7 @@ func TestWithWorkspaceLoadsWorkspaceAndRejectsCrossTenantAccess(t *testing.T) {
 	request.SetPathValue("workspaceSlug", alice.Workspace.Slug)
 	request = request.WithContext(ctxkeys.WithUser(request.Context(), alice.User))
 	recorder := httptest.NewRecorder()
-	WithWorkspace(workspaces, subscriptions)(next).ServeHTTP(recorder, request)
+	WithWorkspace(workspaces)(next).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("member status = %d, want %d", recorder.Code, http.StatusNoContent)
 	}
@@ -243,52 +233,15 @@ func TestWithWorkspaceLoadsWorkspaceAndRejectsCrossTenantAccess(t *testing.T) {
 	crossTenant.SetPathValue("workspaceSlug", bob.Workspace.Slug)
 	crossTenant = crossTenant.WithContext(ctxkeys.WithUser(crossTenant.Context(), alice.User))
 	crossTenantRecorder := httptest.NewRecorder()
-	WithWorkspace(workspaces, subscriptions)(next).ServeHTTP(crossTenantRecorder, crossTenant)
+	WithWorkspace(workspaces)(next).ServeHTTP(crossTenantRecorder, crossTenant)
 	if crossTenantRecorder.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant status = %d, want %d", crossTenantRecorder.Code, http.StatusNotFound)
 	}
 }
 
-func TestWithWorkspaceRestoresMissingFreeSubscription(t *testing.T) {
-	database := testutil.NewDatabase(t)
-	fixture := testutil.SeedUser(t, database, testutil.UserOptions{ID: "missing-subscription-user"})
-	if _, err := database.Exec(`DELETE FROM subscriptions WHERE workspace_id = $1`, fixture.Workspace.ID); err != nil {
-		t.Fatalf("delete fixture subscription: %v", err)
-	}
-	users := repository.NewUserRepository(database)
-	subscriptions := service.NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
-	workspaces := service.NewWorkspaceService(
-		repository.NewWorkspaceRepository(database),
-		repository.NewWorkspaceMemberRepository(database),
-		repository.NewWorkspaceInvitationRepository(database),
-		repository.NewWorkspaceAuditRepository(database),
-		users,
-		subscriptions,
-		service.NewEmailService(testutil.NewMemoryMailer(), "http://localhost:8090", "Test App"),
-	)
-
-	request := httptest.NewRequest(http.MethodGet, "/app/"+fixture.Workspace.Slug+"/dashboard", nil)
-	request.SetPathValue("workspaceSlug", fixture.Workspace.Slug)
-	request = request.WithContext(ctxkeys.WithUser(request.Context(), fixture.User))
-	recorder := httptest.NewRecorder()
-	WithWorkspace(workspaces, subscriptions)(func(w http.ResponseWriter, r *http.Request) {
-		subscription := ctxkeys.Subscription(r.Context())
-		if subscription.PlanID != model.SubscriptionPlanFree || subscription.Status != model.SubscriptionStatusActive {
-			t.Fatalf("subscription context = %#v", subscription)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}).ServeHTTP(recorder, request)
-
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
-	}
-}
-
-func authenticationServices(database *sqlx.DB) (*service.AuthService, *service.UserService, *service.SubscriptionService) {
+func authenticationServices(database *sqlx.DB) (*service.AuthService, *service.UserService) {
 	userRepository := repository.NewUserRepository(database)
-	subscriptionRepository := repository.NewSubscriptionRepository(database)
 	fileService := service.NewFileService(repository.NewFileRepository(database), testutil.NewMemoryStorage())
-	subscriptionService := service.NewSubscriptionService(subscriptionRepository, repository.NewAdminRepository(database))
 	emailService := service.NewEmailService(testutil.NewMemoryMailer(), "http://localhost:8090", "Test App")
 	workspaceService := service.NewWorkspaceService(
 		repository.NewWorkspaceRepository(database),
@@ -296,7 +249,6 @@ func authenticationServices(database *sqlx.DB) (*service.AuthService, *service.U
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		userRepository,
-		subscriptionService,
 		emailService,
 	)
 	authService := service.NewAuthService(
@@ -313,5 +265,5 @@ func authenticationServices(database *sqlx.DB) (*service.AuthService, *service.U
 		10*time.Minute,
 	)
 	userService := service.NewUserService(userRepository, fileService, nil, workspaceService)
-	return authService, userService, subscriptionService
+	return authService, userService
 }

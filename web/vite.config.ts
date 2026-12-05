@@ -6,7 +6,7 @@ import { defineConfig, loadEnv } from 'vite';
 // The paths the Go server answers. In development Vite forwards them to
 // GO_ORIGIN, the Go server task dev starts, so the browser sees one origin
 // like in production.
-const serverPaths = '^/(api|mcp|webhooks|healthz|auth/google|auth/github)(/|$)';
+const serverPaths = '^/(api|mcp|healthz|auth/google|auth/github)(/|$)';
 
 export default defineConfig(({ mode }) => {
 	const { GO_ORIGIN = 'http://localhost:8090' } = loadEnv(mode, '.', 'GO_');

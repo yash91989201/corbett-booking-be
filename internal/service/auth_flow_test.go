@@ -15,11 +15,10 @@ import (
 const validTestPassword = "correct horse battery staple"
 
 type authFlowEnvironment struct {
-	database               *sqlx.DB
-	auth                   *AuthService
-	userRepository         repository.UserRepository
-	subscriptionRepository repository.SubscriptionRepository
-	workspaceService       *WorkspaceService
+	database         *sqlx.DB
+	auth             *AuthService
+	userRepository   repository.UserRepository
+	workspaceService *WorkspaceService
 }
 
 func newAuthFlowEnvironment(t *testing.T) authFlowEnvironment {
@@ -28,8 +27,6 @@ func newAuthFlowEnvironment(t *testing.T) authFlowEnvironment {
 	userRepository := repository.NewUserRepository(database)
 	tokenRepository := repository.NewTokenRepository(database)
 	sessionRepository := repository.NewSessionRepository(database)
-	subscriptionRepository := repository.NewSubscriptionRepository(database)
-	subscriptionService := NewSubscriptionService(subscriptionRepository, repository.NewAdminRepository(database))
 	emailService := NewEmailService(testutil.NewMemoryMailer(), "http://localhost:8090", "Test App")
 	workspaceService := NewWorkspaceService(
 		repository.NewWorkspaceRepository(database),
@@ -37,7 +34,6 @@ func newAuthFlowEnvironment(t *testing.T) authFlowEnvironment {
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		userRepository,
-		subscriptionService,
 		emailService,
 	)
 	auth := NewAuthService(
@@ -54,11 +50,10 @@ func newAuthFlowEnvironment(t *testing.T) authFlowEnvironment {
 		10*time.Minute,
 	)
 	return authFlowEnvironment{
-		database:               database,
-		auth:                   auth,
-		userRepository:         userRepository,
-		subscriptionRepository: subscriptionRepository,
-		workspaceService:       workspaceService,
+		database:         database,
+		auth:             auth,
+		userRepository:   userRepository,
+		workspaceService: workspaceService,
 	}
 }
 
@@ -79,13 +74,6 @@ func TestOnboardingCreatesWorkspaceExceptForInvitedSignup(t *testing.T) {
 		members, err := environment.workspaceService.ListForUser(user.ID)
 		if err != nil || len(members) != 1 || members[0].Role != model.WorkspaceRoleOwner {
 			t.Fatalf("members = %#v, error = %v", members, err)
-		}
-		subscription, err := environment.subscriptionRepository.ByWorkspaceID(workspace.ID)
-		if err != nil {
-			t.Fatalf("workspace subscription lookup: %v", err)
-		}
-		if subscription.Provider != "" {
-			t.Fatalf("free workspace provider = %q, want empty", subscription.Provider)
 		}
 	})
 
@@ -233,10 +221,6 @@ func TestMagicLinkSignupAndSingleUse(t *testing.T) {
 	if user.HasPassword() || user.EmailVerifiedAt != nil {
 		t.Fatalf("new magic-link user = %#v", user)
 	}
-	var subscriptions int
-	if err := environment.database.Get(&subscriptions, `SELECT COUNT(*) FROM subscriptions`); err != nil || subscriptions != 0 {
-		t.Fatalf("new user subscriptions = %d, error = %v, want none before onboarding", subscriptions, err)
-	}
 
 	const rawToken = "known-magic-link-token"
 	if _, err := environment.database.Exec(`UPDATE tokens SET token_hash = $1 WHERE user_id = $2 AND type = $3`, hashToken(rawToken), user.ID, model.TokenTypeMagicLink); err != nil {
@@ -290,10 +274,6 @@ func TestOAuthProvisioningAndExistingUserVerification(t *testing.T) {
 	}
 	if created.Email != "oauth@example.com" || created.EmailVerifiedAt == nil {
 		t.Fatalf("created OAuth user = %#v", created)
-	}
-	var subscriptions int
-	if err := environment.database.Get(&subscriptions, `SELECT COUNT(*) FROM subscriptions`); err != nil || subscriptions != 0 {
-		t.Fatalf("OAuth user subscriptions = %d, error = %v, want none before onboarding", subscriptions, err)
 	}
 
 	existing := testutil.SeedUser(t, environment.database, testutil.UserOptions{

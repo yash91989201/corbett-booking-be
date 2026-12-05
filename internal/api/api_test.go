@@ -69,12 +69,12 @@ func TestNoContent(t *testing.T) {
 
 func TestErrorWritesEnvelope(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	Error(recorder, http.StatusConflict, "seat_limit", "No free seats.")
+	Error(recorder, http.StatusConflict, "conflict", "Workspace conflict.")
 
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409", recorder.Code)
 	}
-	if strings.TrimSpace(recorder.Body.String()) != `{"error":{"code":"seat_limit","message":"No free seats."}}` {
+	if strings.TrimSpace(recorder.Body.String()) != `{"error":{"code":"conflict","message":"Workspace conflict."}}` {
 		t.Fatalf("body = %q", recorder.Body.String())
 	}
 }
@@ -107,9 +107,7 @@ func TestServiceErrorMapsKnownErrors(t *testing.T) {
 		{service.ErrWeakPassword, http.StatusUnprocessableEntity, "validation_failed", "password"},
 		{service.ErrInvalidCurrentPassword, http.StatusUnprocessableEntity, "validation_failed", "current_password"},
 		{service.ErrAdminPermission, http.StatusForbidden, "forbidden", ""},
-		{service.ErrActiveSubscription, http.StatusConflict, "active_subscription", ""},
 		{repository.ErrLastOwner, http.StatusConflict, "last_owner", ""},
-		{repository.ErrSeatLimit, http.StatusConflict, "seat_limit", ""},
 		{repository.ErrAlreadyMember, http.StatusConflict, "already_member", ""},
 		{service.ErrWorkspacePermission, http.StatusForbidden, "forbidden", ""},
 		{repository.ErrWorkspaceInvitationExpired, http.StatusGone, "invitation_unavailable", ""},

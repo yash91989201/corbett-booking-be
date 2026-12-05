@@ -2,7 +2,6 @@
 	import { goto, invalidate } from '$app/navigation';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import Building2Icon from '@lucide/svelte/icons/building-2';
-	import CreditCardIcon from '@lucide/svelte/icons/credit-card';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import UserCheckIcon from '@lucide/svelte/icons/user-check';
@@ -37,8 +36,7 @@
 		'admin.impersonation_started': 'Impersonation started',
 		'admin.impersonation_stopped': 'Impersonation stopped',
 		'admin.sessions_revoked': 'User sessions revoked',
-		'workspace.deleted': 'Workspace deleted',
-		'subscription.updated': 'Subscription updated'
+		'workspace.deleted': 'Workspace deleted'
 	};
 
 	function pageURL(page: number): string {
@@ -85,21 +83,15 @@
 <div class="space-y-8">
 	<div>
 		<h1 class="text-3xl font-bold tracking-tight">Admin</h1>
-		<p class="mt-2 text-muted-foreground">
-			{config.workspaces
-				? 'Users, workspaces, sessions, and operator activity.'
-				: 'Users, subscriptions, sessions, and operator activity.'}
-		</p>
+		<p class="mt-2 text-muted-foreground">Users, workspaces, sessions, and operator activity.</p>
 	</div>
 	<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
 		<MetricCard label="Users" value={dashboard.metrics.users} Icon={UsersIcon} />
 		<MetricCard label="Verified" value={dashboard.metrics.verified_users} Icon={UserCheckIcon} />
 		{#if config.workspaces}
 			<MetricCard label="Workspaces" value={dashboard.metrics.workspaces ?? 0} Icon={Building2Icon} />
-			<MetricCard label="Paid" value={dashboard.metrics.paid_workspaces ?? 0} Icon={CreditCardIcon} />
 		{:else}
 			<MetricCard label="Accounts" value={dashboard.metrics.users} Icon={UsersIcon} />
-			<MetricCard label="Paid" value={dashboard.metrics.paid_users ?? 0} Icon={CreditCardIcon} />
 		{/if}
 		<MetricCard label="Sessions" value={dashboard.metrics.active_sessions} Icon={MonitorIcon} />
 	</div>
@@ -213,8 +205,8 @@
 			<Card.Title>Operator activity</Card.Title>
 			<Card.Description>
 				{config.workspaces
-					? 'Security, workspace deletion, and subscription events retained for 180 days.'
-					: 'Security and subscription events retained for 180 days.'}
+					? 'Security and workspace deletion events retained for 180 days.'
+					: 'Security events retained for 180 days.'}
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>

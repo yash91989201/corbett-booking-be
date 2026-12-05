@@ -34,10 +34,6 @@ func WorkspaceAuditActionLabel(action string) string {
 		return "Removed a member"
 	case "workspace.member.left":
 		return "Left the workspace"
-	case "billing.checkout_started":
-		return "Started a billing checkout"
-	case "billing.management_opened":
-		return "Opened billing management"
 	default:
 		return action
 	}

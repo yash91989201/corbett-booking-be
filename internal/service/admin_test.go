@@ -16,10 +16,6 @@ func TestAdminServiceAccessMetricsAndImpersonation(t *testing.T) {
 	database := testutil.NewDatabase(t)
 	operator := testutil.SeedUser(t, database, testutil.UserOptions{ID: "operator", Email: "operator@example.com", Name: "Operator", Verified: true})
 	target := testutil.SeedUser(t, database, testutil.UserOptions{ID: "target", Email: "target@example.com", Name: "Target"})
-	target.Subscription.PlanID = model.SubscriptionPlanPro
-	if err := repository.NewSubscriptionRepository(database).Update(target.Subscription); err != nil {
-		t.Fatalf("upgrade target subscription: %v", err)
-	}
 	sessions := repository.NewSessionRepository(database)
 	auth := NewAuthService(
 		nil, nil, sessions, nil, nil,
@@ -59,7 +55,7 @@ func TestAdminServiceAccessMetricsAndImpersonation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dashboard() error = %v", err)
 	}
-	if dashboard.Metrics.Users != 2 || dashboard.Metrics.VerifiedUsers != 1 || dashboard.Metrics.Workspaces != 2 || dashboard.Metrics.PaidWorkspaces != 1 || dashboard.Metrics.ActiveSessions != 2 {
+	if dashboard.Metrics.Users != 2 || dashboard.Metrics.VerifiedUsers != 1 || dashboard.Metrics.Workspaces != 2 || dashboard.Metrics.ActiveSessions != 2 {
 		t.Fatalf("metrics = %#v", dashboard.Metrics)
 	}
 	if len(dashboard.Users.Users) != 1 || dashboard.Users.Users[0].ID != target.User.ID {

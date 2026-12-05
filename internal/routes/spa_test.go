@@ -151,7 +151,7 @@ func TestSPANeverAnswersServerPaths(t *testing.T) {
 	t.Parallel()
 	handler := NewSPA(testBuild(), SPAConfig{})
 
-	for _, target := range []string{"/api", "/api/", "/api/v1/nope", "/mcp", "/mcp/x", "/webhooks/payment", "/healthz", "/auth/google", "/auth/google/callback", "/auth/github", "/auth/github/callback"} {
+	for _, target := range []string{"/api", "/api/", "/api/v1/nope", "/mcp", "/mcp/x", "/healthz", "/auth/google", "/auth/google/callback", "/auth/github", "/auth/github/callback"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			t.Run(method+" "+target, func(t *testing.T) {
 				t.Parallel()

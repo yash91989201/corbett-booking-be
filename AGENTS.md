@@ -9,16 +9,13 @@ Add project-specific rules here. Keep generated defaults below this section easy
 - Go 1.26 with the standard library `net/http` router.
 - SvelteKit: a static single-page app in `web/` that the Go binary embeds and serves on the same origin as the JSON API under `/api/v1`.
 - sqlx with raw SQL and PostgreSQL.
-- Resend for transactional email.
-- Stripe for subscription billing.
 - S3-compatible object storage.
 
 ## House rules
 
 - Keep handlers thin. Put business rules in services and SQL in repositories.
-- Keep product access provider-agnostic. Stripe or Polar updates local subscription state. `internal/access` decides what that state unlocks.
-- Clients may mirror access for presentation. Services must enforce every protected operation with explicit early returns.
-- Enforce resource, seat, and quota increments in the same database transaction as the protected write.
+- Services enforce every protected operation with explicit early returns.
+- Enforce resource increments in the same database transaction as the protected write.
 - Use `$1, $2` SQL placeholders. sqlx rebinds them for the selected database.
 - Prefer explicit constructor injection and direct control flow.
 - Add dependencies only when the standard library does not solve the problem well.
@@ -64,7 +61,7 @@ Tenant-owned data is scoped by `workspace_id`. Load workspace context with `midd
 
 ## Commands
 
-- `task dev` installs the web dependencies when needed, then runs the Go server and the Vite dev server on available ports. Open the Vite URL; it forwards `/api`, `/mcp`, `/webhooks`, `/healthz` and the OAuth routes to Go, and emails link to it. Pass `APP_PORT` or `DEV_PORT` to choose the ports. Restart it after Go changes.
+- `task dev` installs the web dependencies when needed, then runs the Go server and the Vite dev server on available ports. Open the Vite URL; it forwards `/api`, `/mcp`, `/healthz` and the OAuth routes to Go, and emails link to it. Pass `APP_PORT` or `DEV_PORT` to choose the ports. Restart it after Go changes.
 - `task build` builds the app with pnpm and then `bin/server` with the app embedded.
 - `task check` runs `svelte-check` on the app.
 - `task db` starts the local PostgreSQL container and waits until it is healthy.
@@ -82,12 +79,10 @@ Tenant-owned data is scoped by `workspace_id`. Load workspace context with `midd
 - `web/src/routes` contains the SvelteKit pages, `web/src/lib` the API client, session, types and components, `web/static` the fonts, favicon and `theme.js`.
 - `internal/routes/spa.go` serves the built app.
 - `internal/db/migrations` contains the Goose schema.
-- `internal/service/payment` contains the selected billing adapter.
-- `internal/access` contains signup policy, plans, features, limits, quotas, and lifecycle rules.
-- `internal/service/mailer` contains the selected mail adapter.
-- `internal/service/workspace.go` owns workspaces, roles, invitations, seats, and tenant audit history.
+- `internal/service/mailer` contains the log mailer used for email content.
+- `internal/service/workspace.go` owns workspaces, roles, invitations, and tenant audit history.
 - `internal/storage` and `internal/service/file.go` own file storage.
 
 ## Included product surface
-This project includes a SvelteKit app on a JSON API with authentication by email links and passwords, email verification, password recovery, revocable database sessions, account settings with personal API tokens, security headers, structured logging, subscription billing, provider-agnostic product access, and operator Admin pages.
-It also includes workspaces with Owner, Admin, and Member roles, invitations, seat limits, workspace billing, and tenant audit history.
+This project includes a SvelteKit app on a JSON API with authentication by email links and passwords, email verification, password recovery, revocable database sessions, account settings with personal API tokens, security headers, structured logging, and operator Admin pages.
+It also includes workspaces with Owner, Admin, and Member roles, invitations, and tenant audit history.

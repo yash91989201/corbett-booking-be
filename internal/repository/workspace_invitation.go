@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	"github.com/yash91989201/corbett-booking-be/internal/access"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 )
 
@@ -18,7 +17,6 @@ var (
 	ErrWorkspaceInvitationUsed     = errors.New("invitation already accepted")
 	ErrWorkspaceInvitationEmail    = errors.New("invitation belongs to another email")
 	ErrAlreadyMember               = errors.New("user is already a member")
-	ErrSeatLimit                   = errors.New("workspace seat limit reached")
 )
 
 type WorkspaceInvitationRepository interface {
@@ -206,18 +204,6 @@ func (r *workspaceInvitationRepository) Accept(
 	}
 	if existing > 0 {
 		return nil, ErrAlreadyMember
-	}
-
-	var members int
-	if err := tx.Get(&members, `SELECT COUNT(*) FROM workspace_members WHERE workspace_id = $1`, workspaceID); err != nil {
-		return nil, err
-	}
-	subscription := &model.Subscription{}
-	if err := tx.Get(subscription, `SELECT * FROM subscriptions WHERE workspace_id = $1`, workspaceID); err != nil {
-		return nil, err
-	}
-	if err := subscription.AccessAt(now).RequireWithin(access.LimitMembers, members); err != nil {
-		return nil, ErrSeatLimit
 	}
 
 	member := &model.WorkspaceMember{

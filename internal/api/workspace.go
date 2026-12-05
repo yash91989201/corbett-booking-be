@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/yash91989201/corbett-booking-be/internal/access"
 	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
@@ -81,27 +80,18 @@ type WorkspacePermissions struct {
 	ManageWorkspace bool `json:"manage_workspace"`
 	ManageMembers   bool `json:"manage_members"`
 	ManageOwners    bool `json:"manage_owners"`
-	ManageBilling   bool `json:"manage_billing"`
 	DeleteWorkspace bool `json:"delete_workspace"`
 	ViewAuditLog    bool `json:"view_audit_log"`
 }
 
-// Seats compares the member count with the plan limit. Limit is null when
-// the plan has no member limit.
-type Seats struct {
-	Used  int  `json:"used"`
-	Limit *int `json:"limit"`
-}
-
 // WorkspaceDetail is a workspace with the role and permissions of the
-// current member, its members, pending invitations and seats.
+// current member, its members and pending invitations.
 type WorkspaceDetail struct {
 	Workspace   Workspace            `json:"workspace"`
 	Role        string               `json:"role"`
 	Permissions WorkspacePermissions `json:"permissions"`
 	Members     []WorkspaceMember    `json:"members"`
 	Invitations []PendingInvitation  `json:"invitations"`
-	Seats       Seats                `json:"seats"`
 }
 
 // WorkspaceEvent is one entry of the workspace activity.
@@ -170,11 +160,10 @@ func (h *WorkspaceHandler) Create(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusCreated, Membership{Workspace: NewWorkspace(workspace), Role: model.WorkspaceRoleOwner})
 }
 
-// Show returns the workspace page data: the workspace, the role and
-// permissions of the member, members, pending invitations for members who
-// may manage them, and seats.
+// Show returns the workspace, the role and permissions of the current
+// member, its members and pending invitations.
 func (h *WorkspaceHandler) Show(w http.ResponseWriter, r *http.Request) {
-	detail, err := NewWorkspaceDetail(h.workspaces, ctxkeys.Workspace(r.Context()), ctxkeys.WorkspaceMember(r.Context()), ctxkeys.Subscription(r.Context()))
+	detail, err := NewWorkspaceDetail(h.workspaces, ctxkeys.Workspace(r.Context()), ctxkeys.WorkspaceMember(r.Context()))
 	if err != nil {
 		ServiceError(w, err)
 		return
@@ -184,8 +173,8 @@ func (h *WorkspaceHandler) Show(w http.ResponseWriter, r *http.Request) {
 
 // NewWorkspaceDetail loads the members of a workspace, and its pending
 // invitations for members who may manage them, and builds the detail the
-// member sees. Seats.Limit comes from the plan of subscription.
-func NewWorkspaceDetail(workspaces *service.WorkspaceService, workspace *model.Workspace, member *model.WorkspaceMember, subscription *model.Subscription) (WorkspaceDetail, error) {
+// member sees.
+func NewWorkspaceDetail(workspaces *service.WorkspaceService, workspace *model.Workspace, member *model.WorkspaceMember) (WorkspaceDetail, error) {
 	members, err := workspaces.Members(member)
 	if err != nil {
 		return WorkspaceDetail{}, err
@@ -204,7 +193,6 @@ func NewWorkspaceDetail(workspaces *service.WorkspaceService, workspace *model.W
 		Permissions: newWorkspacePermissions(member),
 		Members:     make([]WorkspaceMember, 0, len(members)),
 		Invitations: make([]PendingInvitation, 0, len(invitations)),
-		Seats:       Seats{Used: len(members)},
 	}
 	for index := range members {
 		detail.Members = append(detail.Members, NewWorkspaceMember(&members[index]))
@@ -217,12 +205,6 @@ func NewWorkspaceDetail(workspaces *service.WorkspaceService, workspace *model.W
 			ExpiresAt: invitation.ExpiresAt.UTC(),
 			CreatedAt: invitation.CreatedAt.UTC(),
 		})
-	}
-	if subscription != nil {
-		limit := subscription.Access().Limit(access.LimitMembers)
-		if limit != access.Unlimited {
-			detail.Seats.Limit = &limit
-		}
 	}
 	return detail, nil
 }
@@ -416,7 +398,6 @@ func newWorkspacePermissions(member *model.WorkspaceMember) WorkspacePermissions
 		ManageWorkspace: member.Can(model.WorkspacePermissionManageWorkspace),
 		ManageMembers:   member.Can(model.WorkspacePermissionManageMembers),
 		ManageOwners:    member.Can(model.WorkspacePermissionManageOwners),
-		ManageBilling:   member.Can(model.WorkspacePermissionManageBilling),
 		DeleteWorkspace: member.Can(model.WorkspacePermissionDeleteWorkspace),
 		ViewAuditLog:    member.Can(model.WorkspacePermissionViewAuditLog),
 	}

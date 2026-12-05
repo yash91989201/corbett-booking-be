@@ -15,9 +15,7 @@ const actionLabels: Record<string, string> = {
 	'workspace.invitation.accepted': 'Accepted an invitation',
 	'workspace.member.role_changed': 'Changed a member role',
 	'workspace.member.removed': 'Removed a member',
-	'workspace.member.left': 'Left the workspace',
-	'billing.checkout_started': 'Started a billing checkout',
-	'billing.management_opened': 'Opened billing management'
+	'workspace.member.left': 'Left the workspace'
 };
 
 export function activityLabel(action: string): string {
@@ -59,17 +57,8 @@ export function notifyWorkspaceFailure(cause: unknown): void {
 		case 'last_owner':
 			notifyError('Owner required', 'A workspace must always have at least one owner.');
 			return;
-		case 'seat_limit':
-			notifyError('No seats available', 'Upgrade the workspace or remove a member before inviting someone new.');
-			return;
 		case 'already_member':
 			notifyError('Already a member', 'That user already belongs to this workspace.');
-			return;
-		case 'active_subscription':
-			notifyError(
-				'Workspace cannot be deleted',
-				'Finish or wait for checkout to expire. Cancel paid subscriptions and wait for access to end before deleting this workspace.'
-			);
 			return;
 		case 'not_found':
 			notifyError('Not found', 'The requested member or invitation no longer exists.');

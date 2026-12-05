@@ -25,7 +25,6 @@ type AdminMetrics struct {
 	Users          int `json:"users"`
 	VerifiedUsers  int `json:"verified_users"`
 	Workspaces     int `json:"workspaces"`
-	PaidWorkspaces int `json:"paid_workspaces"`
 	ActiveSessions int `json:"active_sessions"`
 }
 
@@ -104,7 +103,6 @@ func NewAdminDashboard(dashboard *model.AdminDashboard) AdminDashboard {
 			Users:          dashboard.Metrics.Users,
 			VerifiedUsers:  dashboard.Metrics.VerifiedUsers,
 			Workspaces:     dashboard.Metrics.Workspaces,
-			PaidWorkspaces: dashboard.Metrics.PaidWorkspaces,
 			ActiveSessions: dashboard.Metrics.ActiveSessions,
 		},
 		Users: AdminUserPage{

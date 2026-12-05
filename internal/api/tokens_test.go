@@ -209,8 +209,6 @@ func TestTokensCannotReachSessionOnlyRoutes(t *testing.T) {
 		{method: http.MethodPost, path: "/api/v1/workspaces", body: `{"name":"Side project"}`},
 		{method: http.MethodDelete, path: "/api/v1/workspaces/" + owner.workspaceSlug},
 		{method: http.MethodPost, path: "/api/v1/workspaces/" + owner.workspaceSlug + "/leave"},
-		{method: http.MethodPost, path: "/api/v1/workspaces/" + owner.workspaceSlug + "/billing/checkout", body: `{"plan_id":"pro"}`},
-		{method: http.MethodGet, path: "/api/v1/workspaces/" + owner.workspaceSlug + "/billing/manage"},
 		{method: http.MethodGet, path: "/api/v1/admin/users"},
 		{method: http.MethodPost, path: "/api/v1/admin/users/" + owner.id + "/sessions/revoke"},
 	}

@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	"golang.org/x/crypto/bcrypt"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type UserOptions struct {
@@ -24,7 +24,6 @@ type UserFixture struct {
 	User            *model.User
 	Workspace       *model.Workspace
 	WorkspaceMember *model.WorkspaceMember
-	Subscription    *model.Subscription
 }
 
 func SeedUser(t testing.TB, database *sqlx.DB, options UserOptions) UserFixture {
@@ -80,14 +79,6 @@ func SeedUser(t testing.TB, database *sqlx.DB, options UserOptions) UserFixture 
 		Role:        model.WorkspaceRoleOwner,
 		CreatedAt:   now,
 	}
-	subscription := &model.Subscription{
-		ID:          "subscription-" + options.ID,
-		WorkspaceID: workspaceID,
-		PlanID:      model.SubscriptionPlanFree,
-		Status:      model.SubscriptionStatusActive,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}
 	actor := options.ID
 	event := &model.WorkspaceAuditEvent{
 		ID:          "audit-" + options.ID,
@@ -99,11 +90,11 @@ func SeedUser(t testing.TB, database *sqlx.DB, options UserOptions) UserFixture 
 		Metadata:    "{}",
 		CreatedAt:   now,
 	}
-	if err := repository.NewWorkspaceRepository(database).CreateWithOwner(workspace, member, subscription, event); err != nil {
+	if err := repository.NewWorkspaceRepository(database).CreateWithOwner(workspace, member, event); err != nil {
 		t.Fatalf("create fixture workspace: %v", err)
 	}
 
-	return UserFixture{User: user, Workspace: workspace, WorkspaceMember: member, Subscription: subscription}
+	return UserFixture{User: user, Workspace: workspace, WorkspaceMember: member}
 }
 
 type MemoryStorage struct {

@@ -13,8 +13,8 @@ import (
 // an unknown or foreign workspace answers 404 not_found. A personal API token
 // only reaches the workspace it is bound to; every other workspace answers the
 // same 404.
-func WithWorkspaceAPI(workspaceService *service.WorkspaceService, subscriptionService *service.SubscriptionService) func(http.HandlerFunc) http.HandlerFunc {
-	withWorkspace := WithWorkspace(workspaceService, subscriptionService)
+func WithWorkspaceAPI(workspaceService *service.WorkspaceService) func(http.HandlerFunc) http.HandlerFunc {
+	withWorkspace := WithWorkspace(workspaceService)
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return withWorkspace(func(w http.ResponseWriter, r *http.Request) {
 			token := ctxkeys.APIToken(r.Context())

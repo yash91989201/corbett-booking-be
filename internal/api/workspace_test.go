@@ -13,23 +13,48 @@ import (
 	"github.com/yash91989201/corbett-booking-be/internal/testutil"
 )
 
-// seedTeam seeds the billing workspace roles on the Enterprise plan, which
-// has free seats for invitations.
-func seedTeam(t *testing.T, environment *apiEnvironment) billingWorkspace {
+// teamWorkspace seeds an owner with a workspace plus an admin, a member
+// and an outsider, and returns their bearer tokens.
+type teamWorkspace struct {
+	workspace *model.Workspace
+	// ownerMemberID is the member row of the owner. The admin and member
+	// rows are "member-admin" and "member-member".
+	ownerMemberID string
+	owner         string
+	admin         string
+	member        string
+	outsider      string
+}
+
+func seedTeam(t *testing.T, environment *apiEnvironment) teamWorkspace {
 	t.Helper()
-	seeded := seedBillingWorkspace(t, environment)
-	_, err := environment.database.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanEnterprise, seeded.workspace.ID)
-	if err != nil {
-		t.Fatalf("upgrade workspace: %v", err)
+	fixture := testutil.SeedUser(t, environment.database, testutil.UserOptions{ID: "owner", Email: "owner@example.com", Name: "Owner", Verified: true})
+	seeded := teamWorkspace{workspace: fixture.Workspace, ownerMemberID: fixture.WorkspaceMember.ID, owner: environment.signIn(t, fixture.User.ID)}
+	for _, role := range []string{model.WorkspaceRoleAdmin, model.WorkspaceRoleMember} {
+		user := testutil.SeedUser(t, environment.database, testutil.UserOptions{ID: role + "-user", Email: role + "@example.com", Name: role, Verified: true})
+		_, err := environment.database.Exec(`
+			INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at)
+			VALUES ($1, $2, $3, $4, $5)
+		`, "member-"+role, fixture.Workspace.ID, user.User.ID, role, time.Now())
+		if err != nil {
+			t.Fatalf("add %s: %v", role, err)
+		}
+		if role == model.WorkspaceRoleAdmin {
+			seeded.admin = environment.signIn(t, user.User.ID)
+		} else {
+			seeded.member = environment.signIn(t, user.User.ID)
+		}
 	}
+	outsider := testutil.SeedUser(t, environment.database, testutil.UserOptions{ID: "outsider", Email: "outsider@example.com", Name: "Outsider", Verified: true})
+	seeded.outsider = environment.signIn(t, outsider.User.ID)
 	return seeded
 }
 
-func (b billingWorkspace) path(suffix string) string {
+func (b teamWorkspace) path(suffix string) string {
 	return "/api/v1/workspaces/" + b.workspace.Slug + suffix
 }
 
-func (b billingWorkspace) token(role string) string {
+func (b teamWorkspace) token(role string) string {
 	switch role {
 	case model.WorkspaceRoleOwner:
 		return b.owner
@@ -83,16 +108,12 @@ func TestWorkspaceListCreateAndShow(t *testing.T) {
 		Permissions api.WorkspacePermissions `json:"permissions"`
 		Members     []api.WorkspaceMember    `json:"members"`
 		Invitations []api.PendingInvitation  `json:"invitations"`
-		Seats       api.Seats                `json:"seats"`
 	}
 	ownerView := environment.send(t, apiRequest{method: http.MethodGet, path: seeded.path(""), bearer: seeded.owner})
 	expectStatus(t, ownerView, http.StatusOK)
 	owner := decodeBody[detail](t, ownerView)
-	if owner.Role != model.WorkspaceRoleOwner || !owner.Permissions.ManageBilling || !owner.Permissions.DeleteWorkspace || len(owner.Members) != 3 || owner.Members[0].Email == "" {
+	if owner.Role != model.WorkspaceRoleOwner || !owner.Permissions.DeleteWorkspace || len(owner.Members) != 3 || owner.Members[0].Email == "" {
 		t.Fatalf("owner view = %s", ownerView.Body.String())
-	}
-	if owner.Seats.Used != 3 || owner.Seats.Limit == nil || *owner.Seats.Limit != 25 {
-		t.Fatalf("seats = %#v", owner.Seats)
 	}
 	memberView := decodeBody[detail](t, environment.send(t, apiRequest{method: http.MethodGet, path: seeded.path(""), bearer: seeded.member}))
 	if memberView.Role != model.WorkspaceRoleMember || memberView.Permissions.ManageMembers || memberView.Members[0].Email != "" || len(memberView.Invitations) != 0 {
@@ -157,12 +178,6 @@ func TestWorkspaceInviteRoleMatrix(t *testing.T) {
 		expectError(t, recorder, test.status, test.code)
 	}
 
-	_, err := environment.database.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanFree, seeded.workspace.ID)
-	if err != nil {
-		t.Fatalf("downgrade workspace: %v", err)
-	}
-	full := environment.send(t, apiRequest{method: http.MethodPost, path: seeded.path("/invitations"), body: `{"email":"new@example.com","role":"member"}`, bearer: seeded.owner})
-	expectError(t, full, http.StatusConflict, "seat_limit")
 }
 
 func TestWorkspaceInvitationResendAndRevoke(t *testing.T) {
@@ -307,17 +322,6 @@ func TestWorkspaceDeleteMatrix(t *testing.T) {
 	for _, role := range []string{model.WorkspaceRoleMember, model.WorkspaceRoleAdmin} {
 		denied := environment.send(t, apiRequest{method: http.MethodDelete, path: seeded.path(""), bearer: seeded.token(role)})
 		expectError(t, denied, http.StatusForbidden, "forbidden")
-	}
-
-	_, err := environment.database.Exec(`UPDATE subscriptions SET provider_subscription_id = $1 WHERE workspace_id = $2`, "sub_1", seeded.workspace.ID)
-	if err != nil {
-		t.Fatalf("set provider subscription: %v", err)
-	}
-	paid := environment.send(t, apiRequest{method: http.MethodDelete, path: seeded.path(""), bearer: seeded.owner})
-	expectError(t, paid, http.StatusConflict, "active_subscription")
-	_, err = environment.database.Exec(`UPDATE subscriptions SET provider_subscription_id = NULL, plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanFree, seeded.workspace.ID)
-	if err != nil {
-		t.Fatalf("clear provider subscription: %v", err)
 	}
 
 	deleted := environment.send(t, apiRequest{method: http.MethodDelete, path: seeded.path(""), bearer: seeded.owner})

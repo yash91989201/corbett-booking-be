@@ -37,7 +37,6 @@ func TestServerPathsStayOutOfTheApp(t *testing.T) {
 		{http.MethodGet, "/healthz"},
 		{http.MethodPost, "/healthz"},
 		{http.MethodGet, "/mcp"},
-		{http.MethodGet, "/webhooks/payment"},
 		{http.MethodGet, "/auth/google"},
 		{http.MethodGet, "/auth/github/callback"},
 	} {

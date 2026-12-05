@@ -30,12 +30,6 @@ func CSRFProtection(isProduction bool, clientIPs ClientIPResolver) func(http.Han
 				return
 			}
 
-			// Skip CSRF check for webhooks (external services)
-			if strings.HasPrefix(r.URL.Path, "/webhooks/") {
-				next.ServeHTTP(w, r)
-				return
-			}
-
 			// A sign-in with ?session=cookie sets the session cookie, so it always
 			// needs the CSRF token, whatever else the request carries.
 			cookieSignIn := requestsCookieSession(r)

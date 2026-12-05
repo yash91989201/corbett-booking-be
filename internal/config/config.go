@@ -44,16 +44,7 @@ type Config struct {
 	// OAuth
 
 	// Email
-	EmailFrom        string
-	ResendAPIKey     string
-	ResendAudienceID string
-	// Payment, Stripe
-	StripeSecretKey                string
-	StripeWebhookSecret            string
-	StripePriceIDProMonthly        string
-	StripePriceIDProYearly         string
-	StripePriceIDEnterpriseMonthly string
-	StripePriceIDEnterpriseYearly  string
+	EmailFrom string
 	// Analytics
 	UmamiWebsiteID    string
 	UmamiHost         string
@@ -116,20 +107,12 @@ func Load() (*Config, error) {
 			netip.MustParsePrefix("::1/128"),
 		}),
 
-		EmailFrom:                      r.string("EMAIL_FROM", "noreply@example.com"),
-		ResendAPIKey:                   r.string("RESEND_API_KEY", ""),
-		ResendAudienceID:               r.string("RESEND_AUDIENCE_ID", ""),
-		StripeSecretKey:                r.string("STRIPE_SECRET_KEY", ""),
-		StripeWebhookSecret:            r.string("STRIPE_WEBHOOK_SECRET", ""),
-		StripePriceIDProMonthly:        r.string("STRIPE_PRICE_ID_PRO_MONTHLY", ""),
-		StripePriceIDProYearly:         r.string("STRIPE_PRICE_ID_PRO_YEARLY", ""),
-		StripePriceIDEnterpriseMonthly: r.string("STRIPE_PRICE_ID_ENTERPRISE_MONTHLY", ""),
-		StripePriceIDEnterpriseYearly:  r.string("STRIPE_PRICE_ID_ENTERPRISE_YEARLY", ""),
-		UmamiWebsiteID:                 r.string("UMAMI_WEBSITE_ID", ""),
-		UmamiHost:                      r.string("UMAMI_HOST", "cloud.umami.is"),
-		PlausibleDomain:                r.string("PLAUSIBLE_DOMAIN", ""),
-		PlausibleHost:                  r.string("PLAUSIBLE_HOST", "plausible.io"),
-		GoogleAnalyticsID:              r.string("GOOGLE_ANALYTICS_ID", ""),
+		EmailFrom:         r.string("EMAIL_FROM", "noreply@example.com"),
+		UmamiWebsiteID:    r.string("UMAMI_WEBSITE_ID", ""),
+		UmamiHost:         r.string("UMAMI_HOST", "cloud.umami.is"),
+		PlausibleDomain:   r.string("PLAUSIBLE_DOMAIN", ""),
+		PlausibleHost:     r.string("PLAUSIBLE_HOST", "plausible.io"),
+		GoogleAnalyticsID: r.string("GOOGLE_ANALYTICS_ID", ""),
 
 		LogHTTP: r.boolean("LOG_HTTP", true),
 
@@ -175,11 +158,6 @@ func (c *Config) validate() []error {
 	} else if _, err := mail.ParseAddress(c.EmailFrom); err != nil {
 		errs = append(errs, errors.New("EMAIL_FROM must be a valid email address"))
 	}
-	if c.ResendAPIKey == "" {
-		errs = append(errs, errors.New("RESEND_API_KEY is required for email delivery"))
-	}
-
-	errs = append(errs, c.validatePayments()...)
 	{
 		required := []struct {
 			key   string
@@ -196,25 +174,6 @@ func (c *Config) validate() []error {
 		if (c.S3AccessKey == "") != (c.S3SecretKey == "") {
 			errs = append(errs, errors.New("storage credentials require both S3_ACCESS_KEY and S3_SECRET_KEY"))
 		}
-	}
-
-	return errs
-}
-
-func (c *Config) validatePayments() []error {
-	var errs []error
-	require := func(key, value string) {
-		if value == "" {
-			errs = append(errs, fmt.Errorf("%s is required for the selected payment provider", key))
-		}
-	}
-	require("STRIPE_SECRET_KEY", c.StripeSecretKey)
-	require("STRIPE_WEBHOOK_SECRET", c.StripeWebhookSecret)
-	if c.IsProduction() {
-		require("STRIPE_PRICE_ID_PRO_MONTHLY", c.StripePriceIDProMonthly)
-		require("STRIPE_PRICE_ID_PRO_YEARLY", c.StripePriceIDProYearly)
-		require("STRIPE_PRICE_ID_ENTERPRISE_MONTHLY", c.StripePriceIDEnterpriseMonthly)
-		require("STRIPE_PRICE_ID_ENTERPRISE_YEARLY", c.StripePriceIDEnterpriseYearly)
 	}
 
 	return errs

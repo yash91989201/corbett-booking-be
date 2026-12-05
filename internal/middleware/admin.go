@@ -59,11 +59,8 @@ func allowedDuringImpersonation(r *http.Request) bool {
 	if path == "/auth/onboarding" {
 		return true
 	}
-	if path == "/app" || strings.HasPrefix(path, "/app/") {
-		return !strings.HasSuffix(path, "/billing/manage") && !strings.HasSuffix(path, "/billing/portal")
-	}
-	if strings.HasPrefix(path, "/api/v1/") {
-		return !strings.HasSuffix(path, "/billing/manage") && !strings.HasSuffix(path, "/billing/portal")
+	if path == "/app" || strings.HasPrefix(path, "/app/") || strings.HasPrefix(path, "/api/v1/") {
+		return true
 	}
 	return path == "/" || path == "/robots.txt" || path == "/sitemap.xml" || path == "/llms.txt" ||
 		strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/components/") ||

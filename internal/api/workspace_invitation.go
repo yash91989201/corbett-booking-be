@@ -88,8 +88,7 @@ func (h *WorkspaceInvitationHandler) forget(w http.ResponseWriter, r *http.Reque
 		errors.Is(err, repository.ErrWorkspaceInvitationRevoked) ||
 		errors.Is(err, repository.ErrWorkspaceInvitationUsed) ||
 		errors.Is(err, repository.ErrWorkspaceInvitationEmail) ||
-		errors.Is(err, repository.ErrAlreadyMember) ||
-		errors.Is(err, repository.ErrSeatLimit) {
+		errors.Is(err, repository.ErrAlreadyMember) {
 		h.cookie.Clear(w)
 	}
 }

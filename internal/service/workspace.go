@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yash91989201/corbett-booking-be/internal/access"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
 	"github.com/yash91989201/corbett-booking-be/internal/validation"
@@ -25,17 +24,15 @@ var (
 	ErrInvalidWorkspace    = errors.New("invalid workspace")
 	ErrInvalidRole         = errors.New("invalid workspace role")
 	ErrInvalidInviteEmail  = errors.New("invalid invitation email")
-	ErrActiveSubscription  = errors.New("finish checkout or end paid access before deleting the workspace")
 )
 
 type WorkspaceService struct {
-	workspaces    repository.WorkspaceRepository
-	members       repository.WorkspaceMemberRepository
-	invitations   repository.WorkspaceInvitationRepository
-	audit         repository.WorkspaceAuditRepository
-	users         repository.UserRepository
-	subscriptions *SubscriptionService
-	email         *EmailService
+	workspaces  repository.WorkspaceRepository
+	members     repository.WorkspaceMemberRepository
+	invitations repository.WorkspaceInvitationRepository
+	audit       repository.WorkspaceAuditRepository
+	users       repository.UserRepository
+	email       *EmailService
 }
 
 func NewWorkspaceService(
@@ -44,17 +41,15 @@ func NewWorkspaceService(
 	invitations repository.WorkspaceInvitationRepository,
 	audit repository.WorkspaceAuditRepository,
 	users repository.UserRepository,
-	subscriptions *SubscriptionService,
 	email *EmailService,
 ) *WorkspaceService {
 	return &WorkspaceService{
-		workspaces:    workspaces,
-		members:       members,
-		invitations:   invitations,
-		audit:         audit,
-		users:         users,
-		subscriptions: subscriptions,
-		email:         email,
+		workspaces:  workspaces,
+		members:     members,
+		invitations: invitations,
+		audit:       audit,
+		users:       users,
+		email:       email,
 	}
 }
 
@@ -107,18 +102,8 @@ func (s *WorkspaceService) insert(userID, name, slug string) (*model.Workspace, 
 		Role:        model.WorkspaceRoleOwner,
 		CreatedAt:   now,
 	}
-	initial := access.Initial(now)
-	subscription := &model.Subscription{
-		ID:               uuid.New().String(),
-		WorkspaceID:      workspaceID,
-		PlanID:           initial.PlanID,
-		Status:           initial.Status,
-		CurrentPeriodEnd: initial.CurrentPeriodEnd,
-		CreatedAt:        now,
-		UpdatedAt:        now,
-	}
 	event := workspaceAuditEvent(workspaceID, userID, "workspace.created", "workspace", workspaceID, nil, now)
-	err := s.workspaces.CreateWithOwner(workspace, member, subscription, event)
+	err := s.workspaces.CreateWithOwner(workspace, member, event)
 	if errors.Is(err, repository.ErrWorkspaceSlugTaken) {
 		return nil, err
 	}
@@ -240,17 +225,6 @@ func (s *WorkspaceService) Invite(actor *model.WorkspaceMember, workspace *model
 		} else if !errors.Is(err, repository.ErrWorkspaceMemberNotFound) {
 			return fmt.Errorf("check existing member: %w", err)
 		}
-	}
-	currentAccess, err := s.subscriptions.Access(workspace.ID)
-	if err != nil {
-		return fmt.Errorf("load access for invitation: %w", err)
-	}
-	members, err := s.members.CountByWorkspace(workspace.ID)
-	if err != nil {
-		return fmt.Errorf("count members for invitation: %w", err)
-	}
-	if err := currentAccess.RequireWithin(access.LimitMembers, members); err != nil {
-		return repository.ErrSeatLimit
 	}
 
 	token, tokenHash, err := newInvitationToken()
@@ -405,20 +379,11 @@ func (s *WorkspaceService) Delete(actor *model.WorkspaceMember, workspace *model
 		Metadata:    string(metadata),
 		CreatedAt:   now,
 	}
-	err = s.workspaces.DeleteIfBillingInactive(workspace.ID, now, adminEvent)
-	if errors.Is(err, repository.ErrWorkspaceBillingActive) {
-		return ErrActiveSubscription
-	}
-	return err
+	return s.workspaces.Delete(workspace.ID, now, adminEvent)
 }
 
 func (s *WorkspaceService) DeleteUserIfOwnershipSafe(userID string) error {
 	return s.members.DeleteUserIfOwnershipSafe(userID)
-}
-
-func (s *WorkspaceService) RecordBillingAction(workspaceID, userID, action string) error {
-	event := workspaceAuditEvent(workspaceID, userID, action, "subscription", workspaceID, nil, time.Now())
-	return s.audit.Create(event)
 }
 
 func newInvitationToken() (string, string, error) {
@@ -437,7 +402,7 @@ func hashInvitationToken(token string) string {
 
 // reservedSlugs are names that read like a page of the app, not a workspace.
 var reservedSlugs = map[string]bool{
-	"admin": true, "api": true, "app": true, "assets": true, "auth": true, "billing": true, "dashboard": true,
+	"admin": true, "api": true, "app": true, "assets": true, "auth": true, "dashboard": true,
 	"docs": true, "github": true, "new": true, "settings": true, "workspace": true, "workspaces": true,
 }
 

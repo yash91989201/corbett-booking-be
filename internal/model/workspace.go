@@ -22,7 +22,6 @@ func WorkspaceRoleLabel(role string) string {
 }
 
 const (
-	WorkspacePermissionManageBilling   = "manage_billing"
 	WorkspacePermissionManageWorkspace = "manage_workspace"
 	WorkspacePermissionDeleteWorkspace = "delete_workspace"
 	WorkspacePermissionManageMembers   = "manage_members"

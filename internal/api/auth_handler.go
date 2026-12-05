@@ -116,10 +116,8 @@ type accountResponse struct {
 
 // Account returns the signed-in user, whether onboarding is still open, the
 // workspaces the user belongs to, and whether the session belongs to an
-// operator. Subscriptions belong to workspaces and are read through the
-// workspace billing endpoint. pending_invitation is the token of an
-// invitation this browser opened before signing in, so the app can return
-// to it.
+// operator. pending_invitation is the token of an invitation this browser
+// opened before signing in, so the app can return to it.
 func (h *AuthHandler) Account(w http.ResponseWriter, r *http.Request) {
 	user := ctxkeys.User(r.Context())
 	memberships, err := h.workspaceService.ListForUser(user.ID)

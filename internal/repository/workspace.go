@@ -11,19 +11,18 @@ import (
 )
 
 var (
-	ErrWorkspaceNotFound      = errors.New("workspace not found")
-	ErrWorkspaceBillingActive = errors.New("workspace has active billing")
+	ErrWorkspaceNotFound = errors.New("workspace not found")
 	// ErrWorkspaceSlugTaken means another workspace has the slug.
 	ErrWorkspaceSlugTaken = errors.New("workspace slug taken")
 )
 
 type WorkspaceRepository interface {
-	CreateWithOwner(workspace *model.Workspace, member *model.WorkspaceMember, subscription *model.Subscription, event *model.WorkspaceAuditEvent) error
+	CreateWithOwner(workspace *model.Workspace, member *model.WorkspaceMember, event *model.WorkspaceAuditEvent) error
 	ByID(id string) (*model.Workspace, error)
 	BySlugForUser(slug, userID string) (*model.Workspace, error)
 	ListForUser(userID string) ([]model.WorkspaceMembership, error)
 	UpdateName(id, name string, updatedAt time.Time, event *model.WorkspaceAuditEvent) error
-	DeleteIfBillingInactive(id string, now time.Time, adminEvent *model.AdminAuditEvent) error
+	Delete(id string, now time.Time, adminEvent *model.AdminAuditEvent) error
 }
 
 type workspaceRepository struct {
@@ -37,7 +36,6 @@ func NewWorkspaceRepository(db *sqlx.DB) WorkspaceRepository {
 func (r *workspaceRepository) CreateWithOwner(
 	workspace *model.Workspace,
 	member *model.WorkspaceMember,
-	subscription *model.Subscription,
 	event *model.WorkspaceAuditEvent,
 ) error {
 	tx, err := r.db.Beginx()
@@ -59,12 +57,6 @@ func (r *workspaceRepository) CreateWithOwner(
 		INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at)
 		VALUES ($1, $2, $3, $4, $5)
 	`, member.ID, member.WorkspaceID, member.UserID, member.Role, member.CreatedAt); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
-		INSERT INTO subscriptions (id, workspace_id, plan_id, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, subscription.ID, subscription.WorkspaceID, subscription.PlanID, subscription.Status, subscription.CreatedAt, subscription.UpdatedAt); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`
@@ -137,7 +129,7 @@ func (r *workspaceRepository) UpdateName(id, name string, updatedAt time.Time, e
 	return tx.Commit()
 }
 
-func (r *workspaceRepository) DeleteIfBillingInactive(id string, now time.Time, adminEvent *model.AdminAuditEvent) error {
+func (r *workspaceRepository) Delete(id string, now time.Time, adminEvent *model.AdminAuditEvent) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return err
@@ -153,13 +145,6 @@ func (r *workspaceRepository) DeleteIfBillingInactive(id string, now time.Time, 
 	}
 	if rows == 0 {
 		return ErrWorkspaceNotFound
-	}
-	subscription := &model.Subscription{}
-	if err := tx.Get(subscription, `SELECT * FROM subscriptions WHERE workspace_id = $1`, id); err != nil {
-		return err
-	}
-	if subscription.BlocksWorkspaceDeletion(now) {
-		return ErrWorkspaceBillingActive
 	}
 	if _, err := tx.Exec(`DELETE FROM workspaces WHERE id = $1`, id); err != nil {
 		return err

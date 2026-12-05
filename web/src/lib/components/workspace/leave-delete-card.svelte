@@ -69,8 +69,7 @@
 						<AlertDialog.Header>
 							<AlertDialog.Title>Permanently delete {detail.workspace.name}?</AlertDialog.Title>
 							<AlertDialog.Description>
-								This deletes the workspace, members, invitations, audit history, and free subscription record. Pending
-								checkouts must expire. Paid subscriptions must be cancelled and fully expired first. This cannot be undone.
+								This deletes the workspace, members, invitations, and audit history. This cannot be undone.
 							</AlertDialog.Description>
 						</AlertDialog.Header>
 						<AlertDialog.Footer>

@@ -22,7 +22,6 @@ type Handlers struct {
 	Account     *AccountHandler
 	Sessions    *SessionsHandler
 	Tokens      *APITokensHandler
-	Billing     *BillingHandler
 	Admin       *AdminHandler
 	Workspaces  *WorkspaceHandler
 	Invitations *WorkspaceInvitationHandler
@@ -98,9 +97,6 @@ func Routes(h Handlers, m Middleware) []Route {
 		{"GET /api/v1/workspaces/{workspaceSlug}/activity", m.Workspace(h.Workspaces.Activity), TokenRead},
 		{"GET /api/v1/invitations/{token}", h.Invitations.Show, TokenRead},
 		{"POST /api/v1/invitations/{token}/accept", m.RequireOnboarded(h.Invitations.Accept), TokenDenied},
-		{"GET /api/v1/workspaces/{workspaceSlug}/billing", m.Workspace(h.Billing.Billing), TokenRead},
-		{"POST /api/v1/workspaces/{workspaceSlug}/billing/checkout", m.Workspace(h.Billing.CreateCheckout), TokenDenied},
-		{"GET /api/v1/workspaces/{workspaceSlug}/billing/manage", m.Workspace(h.Billing.BillingManagement), TokenDenied},
 		{"GET /api/v1/admin/users", m.RequireOnboarded(m.RequireAdmin(h.Admin.Users)), TokenDenied},
 		{"POST /api/v1/admin/users/{userID}/sessions/revoke", m.RequireOnboarded(m.RequireAdmin(h.Admin.RevokeUserSessions)), TokenDenied},
 	}

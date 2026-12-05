@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -153,115 +152,6 @@ func TestAdminCannotRaceOwnerPromotionAndRemoval(t *testing.T) {
 	}
 }
 
-func TestConcurrentInvitationAcceptanceCannotOversubscribeSeats(t *testing.T) {
-	database := testutil.NewDatabase(t)
-	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "seat-owner", Name: "Owner"})
-	first := createBareUser(t, database, "first-invitee", "first@example.com")
-	second := createBareUser(t, database, "second-invitee", "second@example.com")
-	workspaceInvitationRepository := repository.NewWorkspaceInvitationRepository(database)
-	now := time.Now()
-	if _, err := database.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanPro, owner.Workspace.ID); err != nil {
-		t.Fatalf("set seat plan: %v", err)
-	}
-	for i := 1; i <= 3; i++ {
-		userID := fmt.Sprintf("existing-member-%d", i)
-		existing := createBareUser(t, database, userID, userID+"@example.com")
-		if _, err := database.Exec(`
-			INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at)
-			VALUES ($1, $2, $3, $4, $5)
-		`, "member-"+userID, owner.Workspace.ID, existing.ID, model.WorkspaceRoleMember, now); err != nil {
-			t.Fatalf("add existing member: %v", err)
-		}
-	}
-
-	firstToken := "first-secret-token"
-	secondToken := "second-secret-token"
-	createInvitation(t, workspaceInvitationRepository, owner, "invitation-first", first.Email, firstToken, now)
-	createInvitation(t, workspaceInvitationRepository, owner, "invitation-second", second.Email, secondToken, now)
-
-	type attempt struct {
-		err error
-	}
-	results := make(chan attempt, 2)
-	var start sync.WaitGroup
-	start.Add(1)
-	for _, candidate := range []struct {
-		token, userID, email, memberID, auditID string
-	}{
-		{firstToken, first.ID, first.Email, "accepted-first", "accepted-audit-first"},
-		{secondToken, second.ID, second.Email, "accepted-second", "accepted-audit-second"},
-	} {
-		candidate := candidate
-		go func() {
-			start.Wait()
-			_, err := workspaceInvitationRepository.Accept(invitationHash(candidate.token), candidate.userID, candidate.email, candidate.memberID, candidate.auditID, time.Now())
-			results <- attempt{err: err}
-		}()
-	}
-	start.Done()
-
-	successes := 0
-	seatFailures := 0
-	for range 2 {
-		result := <-results
-		switch {
-		case result.err == nil:
-			successes++
-		case errors.Is(result.err, repository.ErrSeatLimit):
-			seatFailures++
-		default:
-			t.Fatalf("unexpected acceptance error: %v", result.err)
-		}
-	}
-	if successes != 1 || seatFailures != 1 {
-		t.Fatalf("successes = %d, seat failures = %d, want 1 and 1", successes, seatFailures)
-	}
-
-	var members int
-	if err := database.Get(&members, `SELECT COUNT(*) FROM workspace_members WHERE workspace_id = $1`, owner.Workspace.ID); err != nil {
-		t.Fatalf("count members: %v", err)
-	}
-	if members != 5 {
-		t.Fatalf("member count = %d, want 5", members)
-	}
-}
-
-func TestInvitationAcceptanceUsesPlanInsideWorkspaceLock(t *testing.T) {
-	database := testutil.NewDatabase(t)
-	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "downgrade-owner", Name: "Owner"})
-	invitee := createBareUser(t, database, "downgrade-invitee", "downgrade@example.com")
-	invitations := repository.NewWorkspaceInvitationRepository(database)
-	now := time.Now()
-	createInvitation(t, invitations, owner, "downgrade-invitation", invitee.Email, "downgrade-secret", now)
-	if _, err := database.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanPro, owner.Workspace.ID); err != nil {
-		t.Fatalf("set Pro plan: %v", err)
-	}
-
-	tx, err := database.Beginx()
-	if err != nil {
-		t.Fatalf("begin downgrade: %v", err)
-	}
-	if _, err := tx.Exec(`UPDATE workspaces SET updated_at = updated_at WHERE id = $1`, owner.Workspace.ID); err != nil {
-		t.Fatalf("lock workspace: %v", err)
-	}
-	if _, err := tx.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanFree, owner.Workspace.ID); err != nil {
-		t.Fatalf("stage downgrade: %v", err)
-	}
-
-	result := make(chan error, 1)
-	go func() {
-		_, err := invitations.Accept(invitationHash("downgrade-secret"), invitee.ID, invitee.Email, "downgrade-member", "downgrade-audit", time.Now())
-		result <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("commit downgrade: %v", err)
-	}
-	if err := <-result; !errors.Is(err, repository.ErrSeatLimit) {
-		t.Fatalf("Accept() after locked downgrade error = %v, want ErrSeatLimit", err)
-	}
-}
-
 func TestInvitationAcceptanceValidatesEmailAndExpiry(t *testing.T) {
 	database := testutil.NewDatabase(t)
 	owner := testutil.SeedUser(t, database, testutil.UserOptions{ID: "validation-owner", Name: "Owner"})
@@ -298,9 +188,6 @@ func TestInvitationCannotBeAcceptedAndRevokedConcurrently(t *testing.T) {
 	invitee := createBareUser(t, database, "revoke-invitee", "revoke@example.com")
 	workspaceInvitationRepository := repository.NewWorkspaceInvitationRepository(database)
 	createInvitation(t, workspaceInvitationRepository, owner, "revoke-race-invitation", invitee.Email, "revoke-race-secret", time.Now())
-	if _, err := database.Exec(`UPDATE subscriptions SET plan_id = $1 WHERE workspace_id = $2`, model.SubscriptionPlanPro, owner.Workspace.ID); err != nil {
-		t.Fatalf("set seat plan: %v", err)
-	}
 
 	start := make(chan struct{})
 	results := make(chan error, 2)

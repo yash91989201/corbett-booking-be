@@ -38,7 +38,6 @@ type apiEnvironment struct {
 	files      *service.FileService
 	storage    *testutil.MemoryStorage
 	admin      *service.AdminService
-	payments   *paymentStub
 	routes     []api.Route
 	handler    http.Handler
 }
@@ -53,14 +52,12 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	mailer := testutil.NewMemoryMailer()
 	email := service.NewEmailService(mailer, "https://app.example.com", "Test App")
 	environment := &apiEnvironment{database: database, mailer: mailer}
-	subscriptions := service.NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
 	environment.workspaces = service.NewWorkspaceService(
 		repository.NewWorkspaceRepository(database),
 		repository.NewWorkspaceMemberRepository(database),
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		userRepository,
-		subscriptions,
 		email,
 	)
 	environment.auth = service.NewAuthService(
@@ -83,8 +80,6 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	authenticate := middleware.AuthMiddleware(environment.auth, environment.users)
 	invitationCookie := api.NewInvitationCookie(false)
 	authHandler := api.NewAuthHandler(environment.auth, environment.users, environment.workspaces, invitationCookie)
-	environment.payments = &paymentStub{name: "stripe", checkoutURL: "https://checkout.example.com/session", managementURL: "https://billing.example.com/portal"}
-	billingHandler := api.NewBillingHandler(environment.payments, environment.workspaces)
 	accountHandler := api.NewAccountHandler(environment.auth, environment.users, environment.files)
 	sessionsHandler := api.NewSessionsHandler(environment.auth)
 	environment.tokens = service.NewAPITokenService(repository.NewAPITokenRepository(database), environment.workspaces)
@@ -100,7 +95,6 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		Account:     accountHandler,
 		Sessions:    sessionsHandler,
 		Tokens:      api.NewAPITokensHandler(environment.tokens),
-		Billing:     billingHandler,
 		Admin:       adminHandler,
 		Workspaces:  api.NewWorkspaceHandler(environment.workspaces),
 		Invitations: api.NewWorkspaceInvitationHandler(environment.workspaces, invitationCookie),
@@ -113,7 +107,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		RateLimitEmailChanges: middleware.RateLimitUserEmailChanges(),
 		RequireAdmin:          middleware.RequireAdminAPI,
 		Workspace: func(next http.HandlerFunc) http.HandlerFunc {
-			return middleware.RequireOnboardedAPI(middleware.WithWorkspaceAPI(environment.workspaces, subscriptions)(next))
+			return middleware.RequireOnboardedAPI(middleware.WithWorkspaceAPI(environment.workspaces)(next))
 		},
 		RateLimitInvitations: middleware.RateLimitWorkspaceInvitations(middleware.NewWorkspaceInvitationLimiter()),
 	}

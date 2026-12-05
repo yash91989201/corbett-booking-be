@@ -2,11 +2,6 @@ package mailer
 
 import "context"
 
-const (
-	ProviderResend = "resend"
-	ProviderSMTP   = "smtp"
-)
-
 type Message struct {
 	To      string
 	Subject string

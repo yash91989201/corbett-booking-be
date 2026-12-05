@@ -23,8 +23,7 @@ type bearerTestEnvironment struct {
 	tokens       *service.APITokenService
 	tokenAuth    func(http.Handler) http.Handler
 
-	workspaces    *service.WorkspaceService
-	subscriptions *service.SubscriptionService
+	workspaces *service.WorkspaceService
 }
 
 func newBearerTestEnvironment(t *testing.T) bearerTestEnvironment {
@@ -32,14 +31,12 @@ func newBearerTestEnvironment(t *testing.T) bearerTestEnvironment {
 	database := testutil.NewDatabase(t)
 	users := repository.NewUserRepository(database)
 	email := service.NewEmailService(testutil.NewMemoryMailer(), "http://localhost:8090", "Test App")
-	subscriptions := service.NewSubscriptionService(repository.NewSubscriptionRepository(database), repository.NewAdminRepository(database))
 	workspaces := service.NewWorkspaceService(
 		repository.NewWorkspaceRepository(database),
 		repository.NewWorkspaceMemberRepository(database),
 		repository.NewWorkspaceInvitationRepository(database),
 		repository.NewWorkspaceAuditRepository(database),
 		users,
-		subscriptions,
 		email,
 	)
 	auth := service.NewAuthService(
@@ -59,13 +56,12 @@ func newBearerTestEnvironment(t *testing.T) bearerTestEnvironment {
 	userService := service.NewUserService(users, files, email, workspaces)
 	tokens := service.NewAPITokenService(repository.NewAPITokenRepository(database), workspaces)
 	return bearerTestEnvironment{
-		database:      database,
-		auth:          auth,
-		authenticate:  AuthMiddleware(auth, userService),
-		tokens:        tokens,
-		tokenAuth:     APITokenAuth(tokens, userService),
-		workspaces:    workspaces,
-		subscriptions: subscriptions,
+		database:     database,
+		auth:         auth,
+		authenticate: AuthMiddleware(auth, userService),
+		tokens:       tokens,
+		tokenAuth:    APITokenAuth(tokens, userService),
+		workspaces:   workspaces,
 	}
 }
 
@@ -288,7 +284,7 @@ func TestWithWorkspaceAPIAnswersJSONNotFound(t *testing.T) {
 	request.SetPathValue("workspaceSlug", bob.Workspace.Slug)
 	request = request.WithContext(ctxkeys.WithUser(request.Context(), alice.User))
 	recorder := httptest.NewRecorder()
-	WithWorkspaceAPI(environment.workspaces, environment.subscriptions)(func(w http.ResponseWriter, r *http.Request) {
+	WithWorkspaceAPI(environment.workspaces)(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatal("foreign workspace reached the handler")
 	})(recorder, request)
 
@@ -304,7 +300,7 @@ func TestWithWorkspaceAPIAnswersJSONNotFound(t *testing.T) {
 	own.SetPathValue("workspaceSlug", alice.Workspace.Slug)
 	own = own.WithContext(ctxkeys.WithUser(own.Context(), alice.User))
 	ownRecorder := httptest.NewRecorder()
-	WithWorkspaceAPI(environment.workspaces, environment.subscriptions)(func(w http.ResponseWriter, r *http.Request) {
+	WithWorkspaceAPI(environment.workspaces)(func(w http.ResponseWriter, r *http.Request) {
 		if ctxkeys.Workspace(r.Context()).ID != alice.Workspace.ID {
 			t.Fatalf("workspace context = %#v", ctxkeys.Workspace(r.Context()))
 		}

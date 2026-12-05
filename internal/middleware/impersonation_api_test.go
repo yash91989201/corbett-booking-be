@@ -22,11 +22,7 @@ func TestBlockImpersonatedWritesUnderAPI(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/account", true},
 		{http.MethodGet, "/api/v1/account/sessions", true},
-		{http.MethodHead, "/api/v1/billing", true},
-		{http.MethodGet, "/api/v1/workspaces/acme/billing", true},
-		{http.MethodGet, "/api/v1/billing/portal", false},
-		{http.MethodGet, "/api/v1/workspaces/acme/billing/manage", false},
-		{http.MethodPost, "/api/v1/billing/checkout", false},
+		{http.MethodHead, "/api/v1/workspaces/acme", true},
 		{http.MethodPatch, "/api/v1/account/name", false},
 		{http.MethodDelete, "/api/v1/account", false},
 		{http.MethodDelete, "/api/v1/account/sessions", false},
@@ -71,7 +67,7 @@ func TestBlockImpersonatedWritesUnderAPI(t *testing.T) {
 }
 
 func TestBlockImpersonatedWritesKeepsOrdinarySessions(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/billing/checkout", nil)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/account/name", nil)
 	request = request.WithContext(ctxkeys.WithSession(request.Context(), &model.Session{ID: "session-1"}))
 	called := false
 	recorder := httptest.NewRecorder()

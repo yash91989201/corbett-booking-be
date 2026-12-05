@@ -35,11 +35,6 @@ func (r *adminRepository) Metrics(now time.Time) (model.AdminMetrics, error) {
 		{&metrics.Users, `SELECT COUNT(*) FROM users`, nil},
 		{&metrics.VerifiedUsers, `SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL`, nil},
 		{&metrics.Workspaces, `SELECT COUNT(*) FROM workspaces`, nil},
-		{&metrics.PaidWorkspaces, `
-			SELECT COUNT(*) FROM subscriptions
-			WHERE plan_id <> 'free'
-			  AND (status IN ('active', 'trialing', 'past_due') OR (status = 'cancelled' AND current_period_end > $1))
-		`, []any{now}},
 		{&metrics.ActiveSessions, `SELECT COUNT(*) FROM sessions WHERE expires_at > $1`, []any{now}},
 	}
 	for _, item := range queries {

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto, invalidate } from '$app/navigation';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { session } from '#lib/session.svelte.js';
 	import type { WorkspaceDetail } from '#lib/types.js';
 	import { firstWorkspacePath } from '#lib/workspace/workspace.js';
@@ -13,10 +12,6 @@
 	let { detail }: { detail: WorkspaceDetail } = $props();
 
 	const apiPath = $derived(`/api/v1/workspaces/${encodeURIComponent(detail.workspace.slug)}`);
-	const seats = $derived(
-		detail.seats.limit === null ? `${detail.seats.used} seats` : `${detail.seats.used} of ${detail.seats.limit} seats`
-	);
-	const seatsFull = $derived(detail.seats.limit !== null && detail.seats.used >= detail.seats.limit);
 
 	// reload fetches the workspace again after a change; the sidebar shows
 	// names and roles from the account.
@@ -43,18 +38,12 @@
 				Manage {detail.workspace.name}, its settings, members, and invitations.
 			</p>
 		</div>
-		<Badge variant="secondary">{seats}</Badge>
 	</div>
 	{#if detail.permissions.manage_workspace}
 		<GeneralCard {apiPath} name={detail.workspace.name} onchange={reload} />
 	{/if}
 	{#if detail.permissions.manage_members}
-		<InviteCard
-			{apiPath}
-			billingPath="/app/{detail.workspace.slug}/billing"
-			full={seatsFull}
-			onchange={reload}
-		/>
+		<InviteCard {apiPath} onchange={reload} />
 	{/if}
 	<MembersCard {apiPath} {detail} onchange={reload} onleave={leave} />
 	{#if detail.permissions.manage_members && detail.invitations.length > 0}

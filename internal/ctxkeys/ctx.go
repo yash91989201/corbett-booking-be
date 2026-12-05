@@ -12,7 +12,6 @@ type contextKey string
 
 const (
 	UserKey            contextKey = "user"
-	SubscriptionKey    contextKey = "subscription"
 	WorkspaceKey       contextKey = "workspace"
 	WorkspaceMemberKey contextKey = "member"
 	WorkspacesKey      contextKey = "workspaces"
@@ -48,15 +47,6 @@ func RenderConfig(ctx context.Context) config.RenderConfig {
 
 func WithRenderConfig(ctx context.Context, cfg config.RenderConfig) context.Context {
 	return context.WithValue(ctx, RenderConfigKey, cfg)
-}
-
-func Subscription(ctx context.Context) *model.Subscription {
-	subscription, _ := ctx.Value(SubscriptionKey).(*model.Subscription)
-	return subscription
-}
-
-func WithSubscription(ctx context.Context, subscription *model.Subscription) context.Context {
-	return context.WithValue(ctx, SubscriptionKey, subscription)
 }
 
 func Workspace(ctx context.Context) *model.Workspace {

@@ -10,22 +10,19 @@ import (
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
 	"github.com/yash91989201/corbett-booking-be/internal/service"
 	"github.com/yash91989201/corbett-booking-be/internal/service/mailer"
-	"github.com/yash91989201/corbett-booking-be/internal/service/payment"
 	"github.com/yash91989201/corbett-booking-be/internal/storage"
 )
 
 type App struct {
-	Cfg                 *config.Config
-	DB                  *sqlx.DB
-	AuthService         *service.AuthService
-	UserService         *service.UserService
-	EmailService        *service.EmailService
-	FileService         *service.FileService
-	SubscriptionService *service.SubscriptionService
-	AdminService        *service.AdminService
-	PaymentService      payment.Provider
-	WorkspaceService    *service.WorkspaceService
-	APITokenService     *service.APITokenService
+	Cfg              *config.Config
+	DB               *sqlx.DB
+	AuthService      *service.AuthService
+	UserService      *service.UserService
+	EmailService     *service.EmailService
+	FileService      *service.FileService
+	AdminService     *service.AdminService
+	WorkspaceService *service.WorkspaceService
+	APITokenService  *service.APITokenService
 }
 
 func New(cfg *config.Config) (*App, error) {
@@ -48,7 +45,6 @@ func New(cfg *config.Config) (*App, error) {
 	tokens := repository.NewTokenRepository(database)
 	sessions := repository.NewSessionRepository(database)
 	files := repository.NewFileRepository(database)
-	subscriptions := repository.NewSubscriptionRepository(database)
 	adminEvents := repository.NewAdminRepository(database)
 	workspaces := repository.NewWorkspaceRepository(database)
 	members := repository.NewWorkspaceMemberRepository(database)
@@ -68,15 +64,10 @@ func New(cfg *config.Config) (*App, error) {
 		return nil, fmt.Errorf("initialize storage: %w", err)
 	}
 	fileService := service.NewFileService(files, fileStorage)
-	subscriptionService := service.NewSubscriptionService(subscriptions, adminEvents)
 	workspaceService := service.NewWorkspaceService(
 		workspaces, members, invitations, workspaceAuditEvents, users,
-		subscriptionService, email,
+		email,
 	)
-	paymentProvider, err := payment.NewProvider(cfg, subscriptionService)
-	if err != nil {
-		return nil, fmt.Errorf("initialize payment provider: %w", err)
-	}
 	auth := service.NewAuthService(
 		users, tokens, sessions, workspaceService, email,
 		cfg.IsProduction(), cfg.SessionExpiry, cfg.TokenEmailVerifyExpiry,
@@ -90,13 +81,11 @@ func New(cfg *config.Config) (*App, error) {
 	auth.UseAPITokens(apiTokenService)
 	application := &App{
 		Cfg: cfg, DB: database, AuthService: auth, UserService: userService,
-		EmailService:        email,
-		FileService:         fileService,
-		SubscriptionService: subscriptionService,
-		AdminService:        service.NewAdminService(adminEvents, users, auth, cfg.AdminEmails),
-		PaymentService:      paymentProvider,
-		WorkspaceService:    workspaceService,
-		APITokenService:     apiTokenService,
+		EmailService:     email,
+		FileService:      fileService,
+		AdminService:     service.NewAdminService(adminEvents, users, auth, cfg.AdminEmails),
+		WorkspaceService: workspaceService,
+		APITokenService:  apiTokenService,
 	}
 	initialized = true
 	return application, nil

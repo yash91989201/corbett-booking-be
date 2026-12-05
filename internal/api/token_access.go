@@ -37,7 +37,7 @@ func RequireScopeAPI(scope string) Wrap {
 }
 
 // DenyAPITokens answers 403 forbidden to token callers. Account security,
-// tokens themselves, deletions, billing and admin need a signed-in session.
+// tokens themselves, deletions and admin need a signed-in session.
 func DenyAPITokens(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if ctxkeys.APIToken(r.Context()) != nil {

@@ -23,7 +23,7 @@ info:
     A token acts for its user on the operations that list `apiTokenAuth`, with the scope the
     operation names: `read` for reads, `write` for changes. A token without that scope gets
     403 `insufficient_scope`, and a token on any other operation gets 403 `forbidden`.
-    Tokens never manage sessions, tokens, email, password, billing, admin or deletions.
+    Tokens never manage sessions, tokens, email, password, admin or deletions.
     Tokens never change member roles or remove members.
     Each token is bound to one workspace: other workspaces answer 404 and are left out of
     lists.
@@ -57,8 +57,6 @@ tags:
     description: Workspaces, members, invitations and activity.
   - name: Invitations
     description: Workspace invitations opened with the token from the invitation email.
-  - name: Billing
-    description: Workspace subscriptions, checkout and billing management.
   - name: Admin
     description: Operator dashboard data and session revocation. Admins only.
 
@@ -805,7 +803,7 @@ paths:
       tags: [Workspaces]
       operationId: getWorkspace
       summary: Get a workspace
-      description: The workspace, the role and permissions of the caller, members, pending invitations for members who may manage them, and seats.
+      description: The workspace, the role and permissions of the caller, members, and pending invitations for members who may manage them.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -838,9 +836,6 @@ paths:
           $ref: '#/components/responses/WorkspaceForbidden'
         '404':
           $ref: '#/components/responses/WorkspaceNotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-          description: '`active_subscription`. End paid access first.'
         '500':
           $ref: '#/components/responses/Internal'
 
@@ -916,7 +911,7 @@ paths:
           $ref: '#/components/responses/WorkspaceNotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-          description: '`seat_limit` when the plan has no free seat, `already_member` when the address belongs to a member.'
+          description: '`already_member` when the address belongs to a member.'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -977,7 +972,7 @@ paths:
           description: '`not_found`. Unknown workspace or invitation.'
         '409':
           $ref: '#/components/responses/Conflict'
-          description: '`seat_limit` or `already_member`.'
+          description: '`already_member`.'
         '410':
           $ref: '#/components/responses/InvitationUnavailable'
         '429':
@@ -1120,88 +1115,6 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationFailed'
           description: '`validation_failed` with `fields.limit`.'
-        '500':
-          $ref: '#/components/responses/Internal'
-
-  /api/v1/workspaces/{workspaceSlug}/billing:
-    parameters:
-      - $ref: '#/components/parameters/WorkspaceSlug'
-    get:
-      tags: [Billing]
-      operationId: getWorkspaceBilling
-      summary: Get the workspace subscription and plans
-      description: Only members who may manage billing.
-      security:
-        - bearerAuth: []
-        - cookieAuth: []
-        - apiTokenAuth: [read]
-      responses:
-        '200':
-          $ref: '#/components/responses/Billing'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/WorkspaceForbidden'
-        '404':
-          $ref: '#/components/responses/WorkspaceNotFound'
-        '500':
-          $ref: '#/components/responses/Internal'
-
-  /api/v1/workspaces/{workspaceSlug}/billing/checkout:
-    parameters:
-      - $ref: '#/components/parameters/WorkspaceSlug'
-    post:
-      tags: [Billing]
-      operationId: createWorkspaceCheckout
-      summary: Start a checkout for the workspace
-      description: Only members who may manage billing. Open the returned URL in a browser.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CheckoutRequest'
-      responses:
-        '200':
-          $ref: '#/components/responses/ProviderURL'
-        '400':
-          $ref: '#/components/responses/InvalidBody'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/WorkspaceForbidden'
-        '404':
-          $ref: '#/components/responses/WorkspaceNotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-          description: '`checkout_pending` while a checkout is being created, `checkout_conflict` when a checkout for another plan is open, `already_paid`.'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '422':
-          $ref: '#/components/responses/InvalidCheckout'
-        '500':
-          $ref: '#/components/responses/Internal'
-
-  /api/v1/workspaces/{workspaceSlug}/billing/manage:
-    parameters:
-      - $ref: '#/components/parameters/WorkspaceSlug'
-    get:
-      tags: [Billing]
-      operationId: getWorkspaceBillingManagement
-      summary: Open billing management for the workspace
-      description: Only members who may manage billing. Open the returned URL in a browser.
-      responses:
-        '200':
-          $ref: '#/components/responses/ProviderURL'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/WorkspaceForbidden'
-          description: '`forbidden` when the role may not manage billing, `onboarding_required`, or `impersonation_read_only` during impersonation because billing management is a provider session.'
-        '404':
-          $ref: '#/components/responses/WorkspaceNotFound'
-        '409':
-          $ref: '#/components/responses/NoBillingAccount'
         '500':
           $ref: '#/components/responses/Internal'
 
@@ -1461,30 +1374,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    Billing:
-      description: The subscription, its access, and the plans a checkout can start.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Billing'
-    ProviderURL:
-      description: A URL hosted by the payment provider.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/URLResponse'
-    InvalidCheckout:
-      description: '`invalid_plan` for an unknown or unpurchasable plan, `invalid_interval` for an interval other than monthly or yearly.'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    NoBillingAccount:
-      description: '`no_billing_account`. Start a paid plan first.'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
     NotFound:
       description: '`not_found`.'
       content:
@@ -1696,7 +1585,7 @@ components:
           type: boolean
         workspaces:
           type: array
-          description: The workspaces of the account. Subscriptions belong to workspaces, see the workspace billing endpoint.
+          description: The workspaces of the account.
           items:
             $ref: '#/components/schemas/Membership'
         is_admin:
@@ -1904,7 +1793,7 @@ components:
           format: date-time
     WorkspacePermissions:
       type: object
-      required: [manage_workspace, manage_members, manage_owners, manage_billing, delete_workspace, view_audit_log]
+      required: [manage_workspace, manage_members, manage_owners, delete_workspace, view_audit_log]
       properties:
         manage_workspace:
           type: boolean
@@ -1912,15 +1801,13 @@ components:
           type: boolean
         manage_owners:
           type: boolean
-        manage_billing:
-          type: boolean
         delete_workspace:
           type: boolean
         view_audit_log:
           type: boolean
     WorkspaceDetail:
       type: object
-      required: [workspace, role, permissions, members, invitations, seats]
+      required: [workspace, role, permissions, members, invitations]
       properties:
         workspace:
           $ref: '#/components/schemas/Workspace'
@@ -1937,15 +1824,6 @@ components:
           description: Pending invitations. Empty for members who may not manage members.
           items:
             $ref: '#/components/schemas/PendingInvitation'
-        seats:
-          type: object
-          required: [used, limit]
-          properties:
-            used:
-              type: integer
-            limit:
-              type: [integer, 'null']
-              description: Null when the plan has no member limit.
     InvitationRequest:
       type: object
       additionalProperties: false
@@ -2011,130 +1889,15 @@ components:
         expires_at:
           type: string
           format: date-time
-    Subscription:
-      type: object
-      required: [id, plan_id, status, provider, current_period_end, amount, currency, interval, created_at, updated_at]
-      properties:
-        id:
-          type: string
-        plan_id:
-          type: string
-        status:
-          type: string
-          enum: [active, trialing, past_due, incomplete, inactive, cancelled, blocked]
-        provider:
-          type: string
-        current_period_end:
-          type: [string, 'null']
-          format: date-time
-        amount:
-          type: [integer, 'null']
-          description: In the smallest currency unit.
-        currency:
-          type: string
-        interval:
-          type: [string, 'null']
-          enum: [monthly, yearly, null]
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-    Access:
-      type: object
-      required: [plan_id, state, trial_ends_at, access_ends_at]
-      properties:
-        plan_id:
-          type: string
-        state:
-          type: string
-          enum: [free, trial, paid, grace, blocked]
-        trial_ends_at:
-          type: [string, 'null']
-          format: date-time
-        access_ends_at:
-          type: [string, 'null']
-          format: date-time
-    Plan:
-      type: object
-      required: [id, name, description, benefits, current, prices]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        description:
-          type: string
-        benefits:
-          type: array
-          items:
-            type: string
-        current:
-          type: boolean
-          description: True for the plan of the current access.
-        prices:
-          type: array
-          items:
-            $ref: '#/components/schemas/PlanPrice'
-    PlanPrice:
-      type: object
-      required: [interval, amount, display_price]
-      properties:
-        interval:
-          type: string
-          enum: [monthly, yearly]
-        amount:
-          type: integer
-          description: In the smallest currency unit.
-        display_price:
-          type: string
-    Billing:
-      type: object
-      required: [subscription, access, plans]
-      properties:
-        subscription:
-          oneOf:
-            - $ref: '#/components/schemas/Subscription'
-            - type: 'null'
-        access:
-          oneOf:
-            - $ref: '#/components/schemas/Access'
-            - type: 'null'
-        plans:
-          type: array
-          description: Plans a checkout can start.
-          items:
-            $ref: '#/components/schemas/Plan'
-    CheckoutRequest:
-      type: object
-      additionalProperties: false
-      required: [plan_id]
-      properties:
-        plan_id:
-          type: string
-        interval:
-          type: string
-          enum: [monthly, yearly]
-          default: monthly
-    URLResponse:
-      type: object
-      required: [url]
-      properties:
-        url:
-          type: string
-          format: uri
     AdminMetrics:
       type: object
-      required: [users, verified_users, workspaces, paid_workspaces, active_sessions]
+      required: [users, verified_users, workspaces, active_sessions]
       properties:
         users:
           type: integer
         verified_users:
           type: integer
         workspaces:
-          type: integer
-        paid_workspaces:
           type: integer
         active_sessions:
           type: integer

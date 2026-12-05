@@ -73,7 +73,7 @@ func AuthMiddleware(authService *service.AuthService, userService *service.UserS
 	}
 }
 
-func WithWorkspace(workspaceService *service.WorkspaceService, subscriptionService *service.SubscriptionService) func(http.HandlerFunc) http.HandlerFunc {
+func WithWorkspace(workspaceService *service.WorkspaceService) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			user := ctxkeys.User(r.Context())
@@ -91,12 +91,6 @@ func WithWorkspace(workspaceService *service.WorkspaceService, subscriptionServi
 				renderAuthError(w, r, http.StatusInternalServerError, "Workspace unavailable", "The workspace could not be loaded. Please try again.")
 				return
 			}
-			subscription, err := subscriptionService.EnsureSubscription(workspace.ID)
-			if err != nil {
-				slog.Error("workspace subscription could not be loaded", "error", err, "workspace_id", workspace.ID)
-				renderAuthError(w, r, http.StatusInternalServerError, "Workspace unavailable", "The workspace subscription could not be loaded. Please try again.")
-				return
-			}
 			workspaces, err := workspaceService.ListForUser(user.ID)
 			if err != nil {
 				slog.Error("workspaces could not be loaded", "error", err, "user_id", user.ID)
@@ -106,7 +100,6 @@ func WithWorkspace(workspaceService *service.WorkspaceService, subscriptionServi
 			ctx := ctxkeys.WithWorkspace(r.Context(), workspace)
 			ctx = ctxkeys.WithWorkspaceMember(ctx, member)
 			ctx = ctxkeys.WithWorkspaces(ctx, workspaces)
-			ctx = ctxkeys.WithSubscription(ctx, subscription)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		}
 	}

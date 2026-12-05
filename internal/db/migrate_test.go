@@ -25,7 +25,7 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 
 	expected := map[string]bool{
 		"users": true, "tokens": true, "sessions": true,
-		"subscriptions": true, "admin_audit_events": true,
+		"subscriptions": false, "admin_audit_events": true,
 		"profiles": false,
 		"files":    true, "newsletter_subscribers": false,
 		"workspaces": true, "workspace_members": true, "workspace_invitations": true, "workspace_audit_events": true,
@@ -35,14 +35,6 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 		assertTableExists(t, database, table, want)
 	}
 
-	for _, column := range []string{"provider_subscription_created_at", "provider_state_updated_at", "provider_payment_updated_at"} {
-		assertColumnExists(t, database, "subscriptions", column)
-	}
-	for _, column := range []string{"checkout_attempt_id", "checkout_provider", "checkout_plan_id", "checkout_interval", "checkout_url", "checkout_expires_at", "checkout_pending_until"} {
-		assertColumnExists(t, database, "subscriptions", column)
-	}
-	assertColumnExists(t, database, "subscriptions", "workspace_id")
-	assertColumnMissing(t, database, "subscriptions", "user_id")
 	assertColumnExists(t, database, "sessions", "impersonator_user_id")
 	assertColumnExists(t, database, "users", "name")
 	assertColumnExists(t, database, "users", "updated_at")

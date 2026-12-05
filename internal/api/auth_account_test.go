@@ -5,16 +5,16 @@ import (
 	"testing"
 )
 
-func TestPaidAccountShape(t *testing.T) {
+func TestAccountShape(t *testing.T) {
 	environment := newAPIEnvironment(t)
-	user := seedVerifiedUser(t, environment, "paid", "Paid User")
+	user := seedVerifiedUser(t, environment, "account", "Account User")
 	token := environment.signIn(t, user.ID)
 
 	recorder := environment.send(t, apiRequest{method: http.MethodGet, path: "/api/v1/account", bearer: token})
 	expectStatus(t, recorder, http.StatusOK)
 	body := decodeBody[map[string]any](t, recorder)
 	account := body["user"].(map[string]any)
-	if account["id"] != "paid" || account["password_set"] != true || len(account) != 5 {
+	if account["id"] != "account" || account["password_set"] != true || len(account) != 5 {
 		t.Fatalf("user = %#v", account)
 	}
 	if body["onboarding_required"] != false {
@@ -23,17 +23,13 @@ func TestPaidAccountShape(t *testing.T) {
 	if body["is_admin"] != false {
 		t.Fatalf("is_admin = %#v, want false", body["is_admin"])
 	}
-	_, hasSubscription := body["subscription"]
-	if hasSubscription {
-		t.Fatalf("workspace account carries a subscription: %#v", body)
-	}
 	workspaces := body["workspaces"].([]any)
 	if len(workspaces) != 1 {
 		t.Fatalf("workspaces = %#v", workspaces)
 	}
 	membership := workspaces[0].(map[string]any)
 	workspace := membership["workspace"].(map[string]any)
-	if membership["role"] != "owner" || workspace["slug"] != "paid-workspace" || workspace["id"] != "workspace-paid" {
+	if membership["role"] != "owner" || workspace["slug"] != "account-workspace" || workspace["id"] != "workspace-account" {
 		t.Fatalf("membership = %#v", membership)
 	}
 	value, hasAvatar := body["avatar_url"]

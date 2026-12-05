@@ -150,7 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_workspace_id ON api_tokens(workspace_i
 
 -- ==========================================================================
 -- ADMIN AUDIT EVENTS
--- Operator-level security and billing history retained after tenant deletion.
+-- Operator-level security history retained after tenant deletion.
 -- No foreign keys by design because referenced records may be deleted first.
 -- ==========================================================================
 CREATE TABLE IF NOT EXISTS admin_audit_events (
@@ -166,42 +166,6 @@ CREATE TABLE IF NOT EXISTS admin_audit_events (
 
 CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_events_workspace_id ON admin_audit_events(workspace_id);
-
--- ============================================================================
--- SUBSCRIPTIONS TABLE
--- Subscription plans and billing information
--- ============================================================================
-CREATE TABLE IF NOT EXISTS subscriptions (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT UNIQUE NOT NULL,
-    plan_id TEXT NOT NULL DEFAULT 'free',
-    status TEXT NOT NULL DEFAULT 'active',
-    provider_customer_id TEXT,
-    provider_subscription_id TEXT,
-    provider_subscription_created_at TIMESTAMPTZ,
-    provider_state_updated_at TIMESTAMPTZ,
-    provider_payment_updated_at TIMESTAMPTZ,
-    checkout_attempt_id TEXT,
-    checkout_provider TEXT NOT NULL DEFAULT '',
-    checkout_plan_id TEXT NOT NULL DEFAULT '',
-    checkout_interval TEXT NOT NULL DEFAULT '',
-    checkout_url TEXT,
-    checkout_expires_at TIMESTAMPTZ,
-    checkout_pending_until TIMESTAMPTZ,
-    current_period_end TIMESTAMPTZ,
-    amount INTEGER,
-    currency TEXT NOT NULL DEFAULT '',
-    interval TEXT,
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    provider TEXT NOT NULL DEFAULT '',
-    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_subscriptions_workspace_id ON subscriptions(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status);
-CREATE INDEX IF NOT EXISTS idx_subscriptions_provider ON subscriptions(provider);
-
 
 -- ============================================================================
 -- FILES TABLE
@@ -242,10 +206,6 @@ DROP INDEX IF EXISTS idx_files_owner;
 DROP INDEX IF EXISTS idx_files_user_id;
 DROP TABLE IF EXISTS files;
 
-DROP INDEX IF EXISTS idx_subscriptions_provider;
-DROP INDEX IF EXISTS idx_subscriptions_status;
-DROP INDEX IF EXISTS idx_subscriptions_workspace_id;
-DROP TABLE IF EXISTS subscriptions;
 
 
 DROP INDEX IF EXISTS idx_admin_audit_events_workspace_id;

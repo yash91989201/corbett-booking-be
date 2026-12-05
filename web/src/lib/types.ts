@@ -16,10 +16,6 @@ export interface Account {
 	avatar_url?: string | null;
 	// Present with workspaces.
 	workspaces?: Membership[];
-	// Present in Paid builds without workspaces.
-	subscription?: Subscription | null;
-	access?: Access | null;
-	// Present in Paid builds: whether this session belongs to an operator.
 	is_admin?: boolean;
 	// Present with workspaces: an invitation this browser opened before
 	// signing in, from the pending_invitation cookie.
@@ -48,7 +44,6 @@ export interface WorkspacePermissions {
 	manage_workspace: boolean;
 	manage_members: boolean;
 	manage_owners: boolean;
-	manage_billing: boolean;
 	delete_workspace: boolean;
 	view_audit_log: boolean;
 }
@@ -71,19 +66,12 @@ export interface PendingInvitation {
 	created_at: string;
 }
 
-export interface Seats {
-	used: number;
-	// Null when the plan has no member limit.
-	limit: number | null;
-}
-
 export interface WorkspaceDetail {
 	workspace: Workspace;
 	role: WorkspaceRole;
 	permissions: WorkspacePermissions;
 	members: WorkspaceMember[];
 	invitations: PendingInvitation[];
-	seats: Seats;
 }
 
 export interface WorkspaceEvent {
@@ -157,73 +145,12 @@ export interface AvatarAnswer {
 	avatar_url: string | null;
 }
 
-export type SubscriptionStatus =
-	| 'active'
-	| 'trialing'
-	| 'past_due'
-	| 'incomplete'
-	| 'inactive'
-	| 'cancelled'
-	| 'blocked';
-
-export interface Subscription {
-	id: string;
-	plan_id: string;
-	status: SubscriptionStatus;
-	// Empty until the payment provider knows a customer for it.
-	provider: string;
-	current_period_end: string | null;
-	amount: number | null;
-	currency: string;
-	interval: BillingInterval | null;
-	created_at: string;
-	updated_at: string;
-}
-
-export type AccessState = 'free' | 'trial' | 'paid' | 'grace' | 'blocked';
-
-export interface Access {
-	plan_id: string;
-	state: AccessState;
-	trial_ends_at: string | null;
-	access_ends_at: string | null;
-}
-
-export type BillingInterval = 'monthly' | 'yearly';
-
-export interface PlanPrice {
-	interval: BillingInterval;
-	amount: number;
-	display_price: string;
-}
-
-export interface Plan {
-	id: string;
-	name: string;
-	description: string;
-	benefits: string[];
-	current: boolean;
-	prices: PlanPrice[];
-}
-
-export interface Billing {
-	subscription: Subscription | null;
-	access: Access | null;
-	plans: Plan[];
-}
-
-export interface URLAnswer {
-	url: string;
-}
 
 export interface AdminMetrics {
 	users: number;
 	verified_users: number;
 	// Present with workspaces.
 	workspaces?: number;
-	paid_workspaces?: number;
-	// Present without workspaces.
-	paid_users?: number;
 	active_sessions: number;
 }
 

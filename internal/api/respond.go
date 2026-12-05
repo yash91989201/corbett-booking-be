@@ -5,11 +5,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"github.com/yash91989201/corbett-booking-be/internal/access"
-	"github.com/yash91989201/corbett-booking-be/internal/repository"
-	"github.com/yash91989201/corbett-booking-be/internal/service"
 	"log/slog"
 	"net/http"
+
+	"github.com/yash91989201/corbett-booking-be/internal/repository"
+	"github.com/yash91989201/corbett-booking-be/internal/service"
 )
 
 // ErrorBody is the envelope of every non-2xx JSON response.
@@ -165,12 +165,6 @@ var serviceErrors = []serviceError{
 	{err: service.ErrAdminPermission, status: http.StatusForbidden, code: "forbidden", message: "Admin access is required."},
 	{err: service.ErrAdminSelfAction, status: http.StatusConflict, code: "admin_self_action", message: "This action is not available for your own account."},
 	{err: service.ErrAdminTargetIsOperator, status: http.StatusForbidden, code: "forbidden", message: "This action is not available for operator accounts."},
-	{err: service.ErrActiveSubscription, status: http.StatusConflict, code: "active_subscription", message: "End paid access before deleting."},
-	{err: repository.ErrSubscriptionNotFound, status: http.StatusNotFound, code: "not_found", message: "The subscription was not found."},
-	{err: access.ErrProductAccess, status: http.StatusForbidden, code: "feature_unavailable", message: "Your plan does not include this feature."},
-	{err: access.ErrFeatureUnavailable, status: http.StatusForbidden, code: "feature_unavailable", message: "Your plan does not include this feature."},
-	{err: access.ErrLimitReached, status: http.StatusForbidden, code: "limit_reached", message: "Your plan limit is reached."},
-	{err: access.ErrQuotaExceeded, status: http.StatusForbidden, code: "quota_exceeded", message: "Your plan quota is used up."},
 	{err: service.ErrWorkspacePermission, status: http.StatusForbidden, code: "forbidden", message: "Your workspace role does not allow this action."},
 	{err: repository.ErrWorkspaceMemberPermission, status: http.StatusForbidden, code: "forbidden", message: "Your workspace role does not allow this action."},
 	{err: service.ErrInvalidWorkspace, field: "name", message: "Workspace name must contain between 2 and 80 characters."},
@@ -179,7 +173,6 @@ var serviceErrors = []serviceError{
 	{err: service.ErrSoleWorkspaceOwner, status: http.StatusConflict, code: "sole_workspace_owner", message: "Transfer or delete the workspaces you own before deleting your account."},
 	{err: repository.ErrWorkspaceNotFound, status: http.StatusNotFound, code: "not_found", message: "The workspace was not found."},
 	{err: repository.ErrWorkspaceMemberNotFound, status: http.StatusNotFound, code: "not_found", message: "The workspace member was not found."},
-	{err: repository.ErrWorkspaceBillingActive, status: http.StatusConflict, code: "active_subscription", message: "End paid access before deleting the workspace."},
 	{err: repository.ErrLastOwner, status: http.StatusConflict, code: "last_owner", message: "A workspace must keep at least one owner."},
 	{err: repository.ErrWorkspaceInvitationNotFound, status: http.StatusNotFound, code: "not_found", message: "The invitation was not found."},
 	{err: repository.ErrWorkspaceInvitationExpired, status: http.StatusGone, code: "invitation_unavailable", message: "This invitation is no longer available."},
@@ -187,11 +180,6 @@ var serviceErrors = []serviceError{
 	{err: repository.ErrWorkspaceInvitationUsed, status: http.StatusGone, code: "invitation_unavailable", message: "This invitation is no longer available."},
 	{err: repository.ErrWorkspaceInvitationEmail, status: http.StatusForbidden, code: "invitation_email_mismatch", message: "This invitation belongs to another email address."},
 	{err: repository.ErrAlreadyMember, status: http.StatusConflict, code: "already_member", message: "This person is already a member of the workspace."},
-	{err: repository.ErrSeatLimit, status: http.StatusConflict, code: "seat_limit", message: "The workspace has no free seats."},
-	{err: repository.ErrCheckoutPending, status: http.StatusConflict, code: "checkout_pending", message: "A checkout is still being created. Try again in a moment."},
-	{err: repository.ErrCheckoutSelection, status: http.StatusConflict, code: "checkout_conflict", message: "A different checkout is already open."},
-	{err: repository.ErrSubscriptionAlreadyPaid, status: http.StatusConflict, code: "already_paid", message: "This subscription is already paid."},
-	{err: ErrBillingPermission, status: http.StatusForbidden, code: "forbidden", message: "Only workspace owners can manage billing."},
 	{err: ErrActivityPermission, status: http.StatusForbidden, code: "forbidden", message: "You do not have permission to view workspace activity."},
 	{err: ErrInvalidCursor, status: http.StatusBadRequest, code: "invalid_cursor", message: "The cursor is invalid. Start again without a cursor."},
 	{err: service.ErrFilePermission, status: http.StatusForbidden, code: "forbidden", message: "This file belongs to another account."},

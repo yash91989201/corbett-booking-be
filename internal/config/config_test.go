@@ -6,19 +6,6 @@ import (
 	"testing"
 )
 
-func TestLoadRequiresMailCredentialsInDevelopment(t *testing.T) {
-	setCoreEnvironment(t)
-	t.Setenv("RESEND_API_KEY", "")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("Load() error = nil, want missing mail configuration")
-	}
-	if !strings.Contains(err.Error(), "RESEND_API_KEY") {
-		t.Fatalf("Load() error = %v, want missing Resend key", err)
-	}
-}
-
 func TestLoadDefaultsSelectedDatabaseConnection(t *testing.T) {
 	setCoreEnvironment(t)
 	cfg, err := Load()
@@ -55,18 +42,16 @@ func TestLoadAdminEmails(t *testing.T) {
 	})
 }
 
-func TestLoadValidatesGeneratedMailProvider(t *testing.T) {
-	t.Run("sender address", func(t *testing.T) {
-		setCoreEnvironment(t)
-		t.Setenv("RESEND_API_KEY", "re_test")
-		t.Setenv("EMAIL_FROM", "not an email address")
+func TestLoadValidatesEmailFrom(t *testing.T) {
+	setCoreEnvironment(t)
+	t.Setenv("EMAIL_FROM", "not an email address")
 
-		_, err := Load()
-		if err == nil || !strings.Contains(err.Error(), "EMAIL_FROM") {
-			t.Fatalf("Load() error = %v, want sender validation error", err)
-		}
-	})
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "EMAIL_FROM") {
+		t.Fatalf("Load() error = %v, want sender validation error", err)
+	}
 }
+
 func TestLoadRequiresStorageConfigurationWhenIncluded(t *testing.T) {
 	setCoreEnvironment(t)
 	t.Setenv("S3_REGION", "")
@@ -92,23 +77,6 @@ func TestLoadRejectsPartialStorageCredentials(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "S3_SECRET_KEY") {
 		t.Fatalf("Load() error = %v, want incomplete storage credentials error", err)
-	}
-}
-
-func TestLoadRequiresSelectedPaymentProviderCredentials(t *testing.T) {
-	setCoreEnvironment(t)
-	t.Setenv("STRIPE_SECRET_KEY", "")
-	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
-
-	_, err := Load()
-	if err == nil {
-		t.Fatal("Load() error = nil, want payment credential validation error")
-	}
-	if !strings.Contains(err.Error(), "STRIPE_SECRET_KEY") || !strings.Contains(err.Error(), "STRIPE_WEBHOOK_SECRET") {
-		t.Fatalf("Load() error = %q, want missing Stripe credentials", err)
-	}
-	if strings.Contains(err.Error(), "POLAR_") {
-		t.Fatalf("Load() error = %q, contains unused Polar configuration", err)
 	}
 }
 
@@ -198,15 +166,6 @@ func setCoreEnvironment(t *testing.T) {
 		"GITHUB_CLIENT_ID",
 		"GITHUB_CLIENT_SECRET",
 		"EMAIL_FROM",
-		"RESEND_API_KEY",
-		"RESEND_AUDIENCE_ID",
-		"SMTP_HOST",
-		"SMTP_PORT",
-		"SMTP_USERNAME",
-		"SMTP_PASSWORD",
-		"SMTP_TLS",
-		"STRIPE_SECRET_KEY",
-		"STRIPE_WEBHOOK_SECRET",
 		"S3_REGION",
 		"S3_BUCKET",
 		"S3_ACCESS_KEY",
@@ -219,9 +178,6 @@ func setCoreEnvironment(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("APP_URL", "http://localhost:8090")
 	t.Setenv("EMAIL_FROM", "noreply@example.com")
-	t.Setenv("RESEND_API_KEY", "re_test")
-	t.Setenv("STRIPE_SECRET_KEY", "sk_test")
-	t.Setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
 	t.Setenv("S3_REGION", "auto")
 	t.Setenv("S3_BUCKET", "acme-dev")
 }

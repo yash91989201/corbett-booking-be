@@ -25,7 +25,7 @@ type SPAConfig struct {
 
 // spaReservedPaths belong to the Go server. The app never answers them, even
 // for a method or a subpath the server has no route for.
-var spaReservedPaths = []string{"/api", "/mcp", "/webhooks", "/healthz", "/auth/google", "/auth/github"}
+var spaReservedPaths = []string{"/api", "/mcp", "/healthz", "/auth/google", "/auth/github"}
 
 var (
 	inlineScriptPattern = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script`)

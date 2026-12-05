@@ -8,7 +8,6 @@ type AdminMetrics struct {
 	Users          int
 	VerifiedUsers  int
 	Workspaces     int
-	PaidWorkspaces int
 	ActiveSessions int
 }
 
@@ -59,8 +58,6 @@ func AdminAuditActionLabel(action string) string {
 		return "User sessions revoked"
 	case "workspace.deleted":
 		return "Workspace deleted"
-	case "subscription.updated":
-		return "Subscription updated"
 	default:
 		return action
 	}

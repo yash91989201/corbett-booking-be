@@ -100,19 +100,3 @@ func TestCSRFProtectionRejectsMissingOrMismatchedToken(t *testing.T) {
 		}
 	}
 }
-
-func TestCSRFProtectionBypassesWebhooks(t *testing.T) {
-	called := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		w.WriteHeader(http.StatusNoContent)
-	})
-	request := httptest.NewRequest(http.MethodPost, "/webhooks/payment", strings.NewReader("{}"))
-	recorder := httptest.NewRecorder()
-
-	CSRFProtection(false, NewClientIPResolver(nil))(next).ServeHTTP(recorder, request)
-
-	if !called || recorder.Code != http.StatusNoContent {
-		t.Fatalf("called = %t, status = %d", called, recorder.Code)
-	}
-}

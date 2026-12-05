@@ -15,10 +15,8 @@ require (
 	github.com/lmittmann/tint v1.1.3
 	github.com/mattn/go-isatty v0.0.24
 	github.com/pressly/goose/v3 v3.26.0
-	github.com/resend/resend-go/v2 v2.27.1-0.20251019011045-efb2a5f3daa7
 	github.com/samber/slog-multi v1.5.0
 	github.com/samber/slog-sentry/v2 v2.9.3
-	github.com/stripe/stripe-go/v85 v85.1.0
 	golang.org/x/crypto v0.57.0
 )
 

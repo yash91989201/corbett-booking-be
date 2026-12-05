@@ -29,7 +29,6 @@ func SetupRoutes(app *app.App) http.Handler {
 	emailChanges := middleware.RateLimitUserEmailChanges()
 	// API and MCP invitations share one budget.
 	invitationLimiter := middleware.NewWorkspaceInvitationLimiter()
-	mux.HandleFunc("POST /webhooks/payment", api.PaymentWebhook(app.PaymentService))
 
 	invitationCookie := api.NewInvitationCookie(app.Cfg.IsProduction())
 	apiHandlers := api.Handlers{
@@ -38,7 +37,6 @@ func SetupRoutes(app *app.App) http.Handler {
 		Account:     api.NewAccountHandler(app.AuthService, app.UserService, app.FileService),
 		Sessions:    api.NewSessionsHandler(app.AuthService),
 		Tokens:      api.NewAPITokensHandler(app.APITokenService),
-		Billing:     api.NewBillingHandler(app.PaymentService, app.WorkspaceService),
 		Admin:       api.NewAdminHandler(app.AdminService),
 		Workspaces:  api.NewWorkspaceHandler(app.WorkspaceService),
 		Invitations: api.NewWorkspaceInvitationHandler(app.WorkspaceService, invitationCookie),
@@ -51,7 +49,7 @@ func SetupRoutes(app *app.App) http.Handler {
 		RateLimitEmailChanges: emailChanges,
 		RequireAdmin:          middleware.RequireAdminAPI,
 		Workspace: func(next http.HandlerFunc) http.HandlerFunc {
-			return middleware.RequireOnboardedAPI(middleware.WithWorkspaceAPI(app.WorkspaceService, app.SubscriptionService)(next))
+			return middleware.RequireOnboardedAPI(middleware.WithWorkspaceAPI(app.WorkspaceService)(next))
 		},
 		RateLimitInvitations: middleware.RateLimitWorkspaceInvitations(invitationLimiter),
 	}

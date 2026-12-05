@@ -32,12 +32,7 @@
 			pending = false;
 			open = false;
 			confirmation = '';
-			if (cause instanceof ApiError && cause.code === 'active_subscription') {
-				notifyError(
-					'Active Subscription',
-					'Please cancel your subscription before deleting your account. Visit billing to manage your subscription.'
-				);
-			} else if (cause instanceof ApiError && cause.code === 'sole_workspace_owner') {
+			if (cause instanceof ApiError && cause.code === 'sole_workspace_owner') {
 				notifyError(
 					'Workspace ownership required',
 					'Transfer ownership or delete workspaces where you are the only owner before deleting your account.'
