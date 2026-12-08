@@ -12,6 +12,8 @@ Copy `.env.example` to `.env`. The generated example is the complete Env contrac
 
 Brand identity lives in `internal/brand`. The framework, database and included modules live in generated Go source. Env contains only deployment coordinates, external IDs, operator switches, and secrets. Local development stores uploads under `uploads/`; set `STORAGE_DRIVER=s3` and the S3 settings for production. Email messages are logged; wire a delivery transport before production.
 
+Passenger passport and PAN values are encrypted with AES-256-GCM. `BOOKING_IDENTITY_KEY` is required and must be a base64-encoded 32-byte key, for example from `openssl rand -base64 32`, kept outside the database and secret store. `BOOKING_IDENTITY_KEY_ID` names the active key and is stored with each ciphertext. The server refuses to start without a valid key; losing it makes stored identity values unreadable.
+
 ## JSON API
 
 The API lives under `/api/v1`. Its OpenAPI 3.1 document is `internal/api/openapi.yaml`, served at `/api/v1/openapi.yaml`. Sign in with an `/api/v1/auth` endpoint and send the token as `Authorization: Bearer <token>`. Set `CORS_ALLOWED_ORIGINS` to the browser origins that may call the API.

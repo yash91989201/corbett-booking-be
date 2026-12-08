@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/yash91989201/corbett-booking-be/internal/api"
+	"github.com/yash91989201/corbett-booking-be/internal/identitycrypto"
 	"github.com/yash91989201/corbett-booking-be/internal/middleware"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
@@ -47,6 +48,10 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	auth.UseAccounts(accounts)
 	users := service.NewUserService(userRepository)
 	accountService := service.NewAccountService(accounts, userRepository, repository.NewAdminRepository(database), auth)
+	cipher, err := identitycrypto.New("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	environment := &apiEnvironment{
 		database: database,
 		auth:     auth,
@@ -60,6 +65,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		Auth:    api.NewAuthHandler(auth, users),
 		Account: api.NewAccountHandler(auth, users, accountService),
 		Staff:   api.NewStaffHandler(accountService),
+		Booking: api.NewBookingHandler(service.NewBookingService(repository.NewBookingRepository(database), cipher)),
 	}
 	routeMiddleware := api.Middleware{
 		RequireAuth:   middleware.RequireAuthAPI,

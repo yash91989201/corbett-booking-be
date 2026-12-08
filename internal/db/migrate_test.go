@@ -31,6 +31,7 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 		"files":    true, "newsletter_subscribers": false,
 		"workspaces": false, "workspace_members": false, "workspace_invitations": false, "workspace_audit_events": false, "api_tokens": false,
 		"goals": false, "goal_entries": false,
+		"bookings": true, "booking_details": true, "booking_passengers": true,
 	}
 	for table, want := range expected {
 		assertTableExists(t, database, table, want)
@@ -104,6 +105,9 @@ func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
 	}
 	if _, err := configured.DB.Exec(`INSERT INTO users (id, email, name) VALUES ('existing-user', 'existing@example.com', 'Existing')`); err != nil {
 		t.Fatalf("insert existing user: %v", err)
+	}
+	if err := MigrateDown(configured.DB); err != nil {
+		t.Fatalf("roll back bookings migration: %v", err)
 	}
 	if err := MigrateDown(configured.DB); err != nil {
 		t.Fatalf("roll back workspace migration: %v", err)

@@ -22,6 +22,7 @@ type Handlers struct {
 	Auth    *AuthHandler
 	Account *AccountHandler
 	Staff   *StaffHandler
+	Booking *BookingHandler
 }
 
 // Middleware are the route middleware from internal/middleware. They are
@@ -55,5 +56,13 @@ func Routes(h Handlers, m Middleware) []Route {
 		{"PATCH /api/v1/agents/{id}", m.RequireAuth(h.Staff.Update(model.RoleAgent))},
 		{"DELETE /api/v1/agents/{id}", m.RequireAuth(h.Staff.Delete(model.RoleAgent))},
 		{"POST /api/v1/agents/{id}/temporary-password", m.RequireAuth(h.Staff.IssueTemporaryPassword(model.RoleAgent))},
+		{"GET /api/v1/bookings", m.RequireAuth(h.Booking.List)},
+		{"POST /api/v1/bookings", m.RequireAuth(h.Booking.Create)},
+		{"GET /api/v1/bookings/options", m.RequireAuth(h.Booking.Options)},
+		{"GET /api/v1/bookings/{id}", m.RequireAuth(h.Booking.Detail)},
+		{"PATCH /api/v1/bookings/{id}", m.RequireAuth(h.Booking.Update)},
+		{"DELETE /api/v1/bookings/{id}", m.RequireAuth(h.Booking.Delete)},
+		{"PUT /api/v1/bookings/{id}/feedback", m.RequireAuth(h.Booking.Feedback)},
+		{"GET /api/v1/bookings/{id}/passengers/{passengerId}/identity", m.RequireAuth(h.Booking.Identity)},
 	}
 }

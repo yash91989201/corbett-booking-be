@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -39,6 +40,8 @@ type Config struct {
 	TokenEmailChangeExpiry   time.Duration
 	TokenMagicLinkExpiry     time.Duration
 	TrustedProxyCIDRs        []netip.Prefix
+	BookingIdentityKey       string
+	BookingIdentityKeyID     string
 
 	// OAuth
 
@@ -106,6 +109,8 @@ func Load() (*Config, error) {
 			netip.MustParsePrefix("127.0.0.0/8"),
 			netip.MustParsePrefix("::1/128"),
 		}),
+		BookingIdentityKey:   r.string("BOOKING_IDENTITY_KEY", ""),
+		BookingIdentityKeyID: r.string("BOOKING_IDENTITY_KEY_ID", "primary"),
 
 		EmailFrom:         r.string("EMAIL_FROM", "noreply@example.com"),
 		UmamiWebsiteID:    r.string("UMAMI_WEBSITE_ID", ""),
@@ -154,6 +159,12 @@ func (c *Config) validate() []error {
 	if c.SessionExpiry <= 0 {
 		errs = append(errs, errors.New("SESSION_EXPIRY must be greater than zero"))
 	}
+	if err := validateBookingIdentityKey(c.BookingIdentityKey); err != nil {
+		errs = append(errs, err)
+	}
+	if c.BookingIdentityKeyID == "" {
+		errs = append(errs, errors.New("BOOKING_IDENTITY_KEY_ID is required"))
+	}
 
 	if c.EmailFrom == "" {
 		errs = append(errs, errors.New("EMAIL_FROM is required"))
@@ -186,6 +197,20 @@ func (c *Config) validate() []error {
 	}
 
 	return errs
+}
+
+func validateBookingIdentityKey(value string) error {
+	if value == "" {
+		return errors.New("BOOKING_IDENTITY_KEY is required")
+	}
+	key, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return errors.New("BOOKING_IDENTITY_KEY must be base64-encoded")
+	}
+	if len(key) != 32 {
+		return errors.New("BOOKING_IDENTITY_KEY must decode to 32 bytes")
+	}
+	return nil
 }
 
 func validateAppURL(value string) error {

@@ -1,0 +1,382 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/yash91989201/corbett-booking-be/internal/model"
+)
+
+var (
+	ErrBookingNotFound      = errors.New("booking not found")
+	ErrBookingNotEditable   = errors.New("booking is not editable")
+	ErrBookingRevisionStale = errors.New("booking configuration revision is stale")
+	ErrBookingAgentNotFound = errors.New("booking agent not found")
+)
+
+// BookingCursor is the keyset position of a booking list page.
+type BookingCursor struct {
+	ScheduledAt time.Time
+	ID          string
+}
+
+// BookingListRow is one redacted summary row of a booking list.
+type BookingListRow struct {
+	ID             string              `db:"id"`
+	Name           string              `db:"name"`
+	AgentID        *string             `db:"agent_id"`
+	Status         model.BookingStatus `db:"status"`
+	ScheduledAt    time.Time           `db:"scheduled_at"`
+	ConfigRevision int64               `db:"config_revision"`
+	CreatedAt      time.Time           `db:"created_at"`
+}
+
+// BookingPatch is a validated configuration change. Nil fields are left as
+// they are; a non-nil Passengers slice replaces the whole roster.
+type BookingPatch struct {
+	ExpectedRevision int64
+	Name             *string
+	AgentID          *string
+	ScheduledAt      *time.Time
+	Settings         *model.BookingSettings
+	Details          *model.BookingDetails
+	Passengers       *[]model.BookingPassenger
+}
+
+// BookingRepository owns booking reads and the transactions that keep a
+// booking and its stay details and passengers together.
+type BookingRepository interface {
+	Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger) error
+	Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
+	List(agentID *string, after *BookingCursor, limit int) ([]BookingListRow, bool, error)
+	Update(id string, patch BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
+	Delete(id string) error
+	SetFeedback(id, agentID string, feedback *string) error
+}
+
+type bookingRepository struct {
+	db *sqlx.DB
+}
+
+func NewBookingRepository(db *sqlx.DB) BookingRepository {
+	return &bookingRepository{db: db}
+}
+
+const bookingColumns = `id, name, agent_id, created_by_admin_id, status, scheduled_at,
+	settings, agent_feedback, config_revision, created_at, updated_at`
+
+const bookingDetailColumns = bookingColumns + `,
+	(SELECT whatsapp_number FROM users WHERE id = bookings.agent_id) AS agent_whatsapp_number`
+
+const passengerColumns = `id, booking_id, position, name, gender, age, pax_category,
+	tourist_type, nationality, id_type, id_value_encrypted, id_value_key_id`
+
+const detailsColumns = `booking_id, check_in, check_out, room_count, stay_name, room_name`
+
+func (r *bookingRepository) Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if booking.AgentID != nil {
+		whatsapp, err := lockAgent(tx, *booking.AgentID)
+		if err != nil {
+			return err
+		}
+		booking.AgentWhatsAppNumber = whatsapp
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO bookings (
+			id, name, agent_id, created_by_admin_id, status, scheduled_at,
+			settings, agent_feedback, config_revision, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	`, booking.ID, booking.Name, booking.AgentID, booking.CreatedByAdminID, booking.Status,
+		booking.ScheduledAt, booking.Settings, booking.AgentFeedback, booking.ConfigRevision,
+		booking.CreatedAt, booking.UpdatedAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO booking_details (
+			booking_id, check_in, check_out, room_count, stay_name, room_name
+		) VALUES ($1, $2, $3, $4, $5, $6)
+	`, details.BookingID, details.CheckIn, details.CheckOut, details.RoomCount, details.StayName, details.RoomName); err != nil {
+		return err
+	}
+	if err := insertPassengers(tx, passengers); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *bookingRepository) Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
+	tx, err := r.db.BeginTxx(context.Background(), &sql.TxOptions{
+		Isolation: sql.LevelRepeatableRead,
+		ReadOnly:  true,
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	booking, details, passengers, err := readDetail(tx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return booking, details, passengers, nil
+}
+
+func (r *bookingRepository) List(agentID *string, after *BookingCursor, limit int) ([]BookingListRow, bool, error) {
+	if limit <= 0 {
+		limit = 25
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	query := `SELECT id, name, agent_id, status, scheduled_at, config_revision, created_at
+		FROM bookings`
+	args := []any{}
+	conditions := []string{}
+	if agentID != nil {
+		args = append(args, *agentID)
+		conditions = append(conditions, "agent_id = $"+strconv.Itoa(len(args)))
+	}
+	if after != nil {
+		args = append(args, after.ScheduledAt, after.ID)
+		conditions = append(conditions, "(scheduled_at, id) > ($"+strconv.Itoa(len(args)-1)+", $"+strconv.Itoa(len(args))+")")
+	}
+	if len(conditions) > 0 {
+		query += " WHERE " + joinConditions(conditions)
+	}
+	args = append(args, limit+1)
+	query += " ORDER BY scheduled_at, id LIMIT $" + strconv.Itoa(len(args))
+
+	rows := []BookingListRow{}
+	if err := r.db.Select(&rows, query, args...); err != nil {
+		return nil, false, err
+	}
+	more := len(rows) > limit
+	if more {
+		rows = rows[:limit]
+	}
+	return rows, more, nil
+}
+
+func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Reassignment locks the target account before the booking row, matching
+	// the lock order of a permanent staff deletion. The lock also captures
+	// the fallback number visible to this transaction.
+	var agentWhatsApp *string
+	if patch.AgentID != nil {
+		whatsapp, err := lockAgent(tx, *patch.AgentID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		agentWhatsApp = whatsapp
+	}
+	current := &model.Booking{}
+	err = tx.Get(current, `SELECT `+bookingColumns+` FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil, ErrBookingNotFound
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if current.Status != model.BookingStatusCreated {
+		return nil, nil, nil, ErrBookingNotEditable
+	}
+	if current.ConfigRevision != patch.ExpectedRevision {
+		return nil, nil, nil, ErrBookingRevisionStale
+	}
+
+	agentChanged := patch.AgentID != nil && (current.AgentID == nil || *current.AgentID != *patch.AgentID)
+	if patch.Name != nil {
+		current.Name = *patch.Name
+	}
+	if patch.AgentID != nil {
+		current.AgentID = patch.AgentID
+	}
+	if patch.ScheduledAt != nil {
+		current.ScheduledAt = *patch.ScheduledAt
+	}
+	if patch.Settings != nil {
+		current.Settings = *patch.Settings
+	}
+	if agentChanged {
+		current.AgentFeedback = nil
+	}
+	current.ConfigRevision++
+	current.UpdatedAt = time.Now()
+
+	if _, err := tx.Exec(`
+		UPDATE bookings
+		SET name = $2, agent_id = $3, scheduled_at = $4, settings = $5,
+			agent_feedback = $6, config_revision = $7, updated_at = $8
+		WHERE id = $1
+	`, current.ID, current.Name, current.AgentID, current.ScheduledAt, current.Settings,
+		current.AgentFeedback, current.ConfigRevision, current.UpdatedAt); err != nil {
+		return nil, nil, nil, err
+	}
+	if patch.Details != nil {
+		if _, err := tx.Exec(`
+			INSERT INTO booking_details (
+				booking_id, check_in, check_out, room_count, stay_name, room_name
+			) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (booking_id) DO UPDATE SET
+				check_in = EXCLUDED.check_in, check_out = EXCLUDED.check_out,
+				room_count = EXCLUDED.room_count, stay_name = EXCLUDED.stay_name,
+				room_name = EXCLUDED.room_name
+		`, patch.Details.BookingID, patch.Details.CheckIn, patch.Details.CheckOut, patch.Details.RoomCount,
+			patch.Details.StayName, patch.Details.RoomName); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if patch.Passengers != nil {
+		if _, err := tx.Exec(`DELETE FROM booking_passengers WHERE booking_id = $1`, id); err != nil {
+			return nil, nil, nil, err
+		}
+		if err := insertPassengers(tx, *patch.Passengers); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
+	booking, details, passengers, err := readDetail(tx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if patch.AgentID != nil {
+		booking.AgentWhatsAppNumber = agentWhatsApp
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, nil, err
+	}
+	return booking, details, passengers, nil
+}
+
+func (r *bookingRepository) Delete(id string) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var status model.BookingStatus
+	err = tx.Get(&status, `SELECT status FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != model.BookingStatusCreated {
+		return ErrBookingNotEditable
+	}
+	if _, err := tx.Exec(`DELETE FROM bookings WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *bookingRepository) SetFeedback(id, agentID string, feedback *string) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var currentAgent *string
+	err = tx.Get(&currentAgent, `SELECT agent_id FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if currentAgent == nil || *currentAgent != agentID {
+		return ErrBookingNotFound
+	}
+	if _, err := tx.Exec(`UPDATE bookings SET agent_feedback = $2 WHERE id = $1`, id, feedback); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type detailReader interface {
+	Get(dest any, query string, args ...any) error
+	Select(dest any, query string, args ...any) error
+}
+
+func readDetail(queryer detailReader, id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
+	booking := &model.Booking{}
+	err := queryer.Get(booking, `SELECT `+bookingDetailColumns+` FROM bookings WHERE id = $1`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil, ErrBookingNotFound
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	details := &model.BookingDetails{}
+	err = queryer.Get(details, `SELECT `+detailsColumns+` FROM booking_details WHERE booking_id = $1`, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	passengers := []model.BookingPassenger{}
+	if err := queryer.Select(&passengers, `SELECT `+passengerColumns+`
+		FROM booking_passengers WHERE booking_id = $1 ORDER BY position`, id); err != nil {
+		return nil, nil, nil, err
+	}
+	return booking, details, passengers, nil
+}
+
+func insertPassengers(tx *sqlx.Tx, passengers []model.BookingPassenger) error {
+	for _, passenger := range passengers {
+		if _, err := tx.Exec(`
+			INSERT INTO booking_passengers (
+				id, booking_id, position, name, gender, age, pax_category,
+				tourist_type, nationality, id_type, id_value_encrypted, id_value_key_id
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		`, passenger.ID, passenger.BookingID, passenger.Position, passenger.Name, passenger.Gender,
+			passenger.Age, passenger.PaxCategory, passenger.TouristType, passenger.Nationality,
+			passenger.IDType, passenger.IDValueEncrypted, passenger.IDValueKeyID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func lockAgent(tx *sqlx.Tx, id string) (*string, error) {
+	agent := struct {
+		Role           sql.NullString `db:"role"`
+		WhatsAppNumber *string        `db:"whatsapp_number"`
+	}{}
+	err := tx.Get(&agent, `SELECT role, whatsapp_number FROM users WHERE id = $1 FOR SHARE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrBookingAgentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !agent.Role.Valid || agent.Role.String != model.RoleAgent {
+		return nil, ErrBookingAgentNotFound
+	}
+	return agent.WhatsAppNumber, nil
+}
+
+func joinConditions(conditions []string) string {
+	result := conditions[0]
+	for _, condition := range conditions[1:] {
+		result += " AND " + condition
+	}
+	return result
+}

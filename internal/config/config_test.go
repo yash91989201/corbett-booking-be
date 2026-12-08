@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"net/netip"
 	"strings"
 	"testing"
@@ -160,6 +161,8 @@ func setCoreEnvironment(t *testing.T) {
 		"S3_SECRET_KEY",
 		"S3_PRESIGN_EXPIRY_PUBLIC",
 		"S3_PRESIGN_EXPIRY_PRIVATE",
+		"BOOKING_IDENTITY_KEY",
+		"BOOKING_IDENTITY_KEY_ID",
 	} {
 		t.Setenv(key, "")
 	}
@@ -168,4 +171,33 @@ func setCoreEnvironment(t *testing.T) {
 	t.Setenv("EMAIL_FROM", "noreply@example.com")
 	t.Setenv("S3_REGION", "auto")
 	t.Setenv("S3_BUCKET", "acme-dev")
+	t.Setenv("BOOKING_IDENTITY_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	t.Setenv("BOOKING_IDENTITY_KEY_ID", "primary")
+}
+
+func TestLoadRequiresBookingIdentityKey(t *testing.T) {
+	setCoreEnvironment(t)
+	t.Setenv("BOOKING_IDENTITY_KEY", "")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "BOOKING_IDENTITY_KEY") {
+		t.Fatalf("Load() error = %v, want BOOKING_IDENTITY_KEY validation error", err)
+	}
+}
+
+func TestLoadRejectsMalformedBookingIdentityKey(t *testing.T) {
+	for name, value := range map[string]string{
+		"not base64": "not base64!",
+		"short key":  base64.StdEncoding.EncodeToString([]byte("short")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			setCoreEnvironment(t)
+			t.Setenv("BOOKING_IDENTITY_KEY", value)
+
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), "BOOKING_IDENTITY_KEY") {
+				t.Fatalf("Load() error = %v, want BOOKING_IDENTITY_KEY validation error", err)
+			}
+		})
+	}
 }

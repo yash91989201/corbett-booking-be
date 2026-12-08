@@ -74,6 +74,10 @@ func ServiceError(w http.ResponseWriter, err error) {
 // the same codes. known is false for errors without a mapping; they get 500
 // internal and the caller should log them.
 func ErrorFor(err error) (int, ErrorDetail, bool) {
+	var fields service.BookingFieldErrors
+	if errors.As(err, &fields) {
+		return http.StatusUnprocessableEntity, ErrorDetail{Code: "validation_failed", Message: ValidationMessage, Fields: fields}, true
+	}
 	for _, known := range serviceErrors {
 		if !errors.Is(err, known.err) {
 			continue
@@ -152,6 +156,11 @@ var serviceErrors = []serviceError{
 	{err: service.ErrPasswordRequiresEmail, field: "password", message: "Changing the login email requires a temporary password."},
 	{err: service.ErrPasswordUnchanged, field: "new_password", message: "Choose a password that differs from the temporary password."},
 	{err: service.ErrInvalidWhatsAppNumber, field: "whatsapp_number", message: "Enter a WhatsApp number with the country code."},
+	{err: service.ErrBookingPermission, status: http.StatusForbidden, code: "forbidden", message: "Your role cannot access this booking."},
+	{err: repository.ErrBookingNotFound, status: http.StatusNotFound, code: "not_found", message: "The booking was not found."},
+	{err: repository.ErrBookingNotEditable, status: http.StatusConflict, code: "booking_started", message: "The booking can no longer be changed."},
+	{err: repository.ErrBookingRevisionStale, status: http.StatusConflict, code: "stale_revision", message: "The booking has changed. Reload it before saving."},
+	{err: repository.ErrBookingAgentNotFound, field: "agent_id", message: "Choose an existing agent."},
 	{err: repository.ErrDuplicateEmail, status: http.StatusConflict, code: "email_taken", message: "An account with this email address already exists."},
 	{err: repository.ErrUserNotFound, status: http.StatusNotFound, code: "not_found", message: "The user was not found."},
 	{err: repository.ErrSessionNotFound, status: http.StatusNotFound, code: "not_found", message: "The session was not found."},

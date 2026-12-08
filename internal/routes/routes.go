@@ -27,6 +27,7 @@ func SetupRoutes(app *app.App) http.Handler {
 		Auth:    api.NewAuthHandler(app.AuthService, app.UserService),
 		Account: api.NewAccountHandler(app.AuthService, app.UserService, app.AccountService),
 		Staff:   api.NewStaffHandler(app.AccountService),
+		Booking: api.NewBookingHandler(app.BookingService),
 	}
 	routeMiddleware := api.Middleware{
 		RequireAuth:   middleware.RequireAuthAPI,

@@ -38,6 +38,8 @@ tags:
     description: The signed-in account.
   - name: Staff accounts
     description: Role-scoped admin and agent account management.
+  - name: Bookings
+    description: Admin booking configuration and assigned agent access.
 paths:
   /api/v1/openapi.yaml:
     get:
@@ -636,18 +638,333 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/bookings:
+    get:
+      tags: [Bookings]
+      operationId: listBookings
+      summary: List booking summaries
+      description: Admins see all bookings; agents see only current assignments. Results are ordered by scheduled_at and id and contain no passenger, contact, feedback, document, result or log data.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: cursor
+          in: query
+          description: Opaque cursor returned by a previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of redacted summaries.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingList'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Create a booking
+      description: Admin only. Creates a CREATED booking atomically; requires a normal cookie session and X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Created booking.
+          headers:
+            Location:
+              description: URL of the created booking.
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/options:
+    get:
+      tags: [Bookings]
+      operationId: getBookingOptions
+      summary: Get canonical booking options
+      description: Admin only. Nationalities are the canonical choices used for validation.
+      responses:
+        '200':
+          description: Canonical nationality choices.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingOptions'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+
+  /api/v1/bookings/{id}:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: Get a booking
+      description: Admin or currently assigned agent. Identity values are omitted; use the protected identity endpoint.
+      responses:
+        '200':
+          description: Booking detail.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+    patch:
+      tags: [Bookings]
+      operationId: updateBooking
+      summary: Update booking configuration
+      description: Admin only; CREATED bookings only. Requires X-CSRF-Token and expected_revision. Details and settings, when supplied, replace the whole object. Supply pax_count and passengers together to replace the roster. Passenger IDs preserve rows; rows without IDs are new and omitted rows are removed. Reassignment clears previous feedback.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookingRequest'
+      responses:
+        '200':
+          description: Updated booking.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+    delete:
+      tags: [Bookings]
+      operationId: deleteBooking
+      summary: Delete a booking
+      description: Admin only; CREATED bookings only. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      responses:
+        '204':
+          description: Booking deleted.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+
+  /api/v1/bookings/{id}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    put:
+      tags: [Bookings]
+      operationId: putBookingFeedback
+      summary: Set or clear assigned agent feedback
+      description: Currently assigned agent only. Requires X-CSRF-Token; changes feedback only.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingFeedbackRequest'
+      responses:
+        '204':
+          description: Feedback saved or cleared.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/{id}/passengers/{passengerId}/identity:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+      - name: passengerId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Bookings]
+      operationId: getBookingPassengerIdentity
+      summary: Get a passenger identity value
+      description: Admin or currently assigned agent. Aadhaar is limited to an optional masked last-four reference; full Aadhaar numbers are never accepted.
+      responses:
+        '200':
+          description: Permitted identity value, if recorded.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PassengerIdentity'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+
 components:
   securitySchemes:
     cookieAuth:
       type: apiKey
       in: cookie
       name: session_token
+  responses:
+    BookingUnauthorized:
+      description: No normal staff cookie session.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingForbidden:
+      description: Role denied, restricted session, or missing or invalid CSRF token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingNotFound:
+      description: Booking or passenger not found, including a booking outside the agent's current assignment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingConflict:
+      description: Stale configuration revision or booking is no longer CREATED; these have distinct stable error codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingInvalid:
+      description: Invalid input; validation_failed contains field errors.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingMalformedBody:
+      description: The JSON body is malformed, has unknown fields, or contains trailing data.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BookingUnsupportedMediaType:
+      description: The body is not sent as application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   parameters:
     StaffAccountID:
       name: id
       in: path
       required: true
       description: The staff account ID.
+      schema:
+        type: string
+    BookingID:
+      name: id
+      in: path
+      required: true
+      description: The booking ID.
+      schema:
+        type: string
+    BookingCSRF:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Token obtained from GET /api/v1/csrf.
       schema:
         type: string
   schemas:
@@ -806,3 +1123,292 @@ components:
       properties:
         password:
           type: string
+    BookingSettings:
+      type: object
+      additionalProperties: false
+      description: Optional WhatsApp override resolves to the assigned agent's current number when omitted. Trigger start defaults to scheduled_at; end must be after the effective start. Timestamps require an offset and at most millisecond precision; responses are UTC.
+      properties:
+        whatsapp_number:
+          type: string
+          description: International phone number override.
+        payment_type:
+          type: string
+          enum: [QR_CODE, UPI, DEBIT_CARD, NET_BANKING]
+        phase_2_accelerator:
+          type: number
+          minimum: 1.1
+          maximum: 2.0
+        auto_trigger_start_at:
+          type: string
+          format: date-time
+        auto_trigger_end_at:
+          type: string
+          format: date-time
+        qr_zoom:
+          type: number
+          minimum: 1.1
+          maximum: 2.0
+        booking_alert_minutes:
+          type: integer
+          minimum: 0
+    BookingDetails:
+      type: object
+      additionalProperties: false
+      required: [check_in, check_out, room_count, stay_name, room_name]
+      description: Check-out must be later than check-in.
+      properties:
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        room_count:
+          type: integer
+          minimum: 1
+          maximum: 3
+        stay_name:
+          type: string
+        room_name:
+          type: string
+    PaxCounts:
+      type: object
+      additionalProperties: false
+      required: [indian, foreigner, senior_citizen, student, children]
+      description: Each count must match the number of roster rows in that category.
+      properties:
+        indian:
+          type: integer
+          minimum: 0
+        foreigner:
+          type: integer
+          minimum: 0
+        senior_citizen:
+          type: integer
+          minimum: 0
+        student:
+          type: integer
+          minimum: 0
+        children:
+          type: integer
+          minimum: 0
+    PassengerInput:
+      type: object
+      additionalProperties: false
+      required: [position, name, gender, age, pax_category, tourist_type, nationality, id_type]
+      description: On roster replacement, id preserves an existing passenger; omit it for a new passenger. India allows Aadhaar, passport or PAN; other nationalities require passport. Aadhaar accepts only an optional masked last-four reference, never the full number. Senior citizens must be at least 60.
+      properties:
+        id:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+          maximum: 6
+        name:
+          type: string
+        gender:
+          type: string
+          enum: [MALE, FEMALE, OTHERS]
+        age:
+          type: integer
+          minimum: 0
+        pax_category:
+          type: string
+          enum: [indian, foreigner, senior_citizen, student, children]
+        tourist_type:
+          type: string
+          enum: [INDIA_SAARC_OCI, FOREIGNER, STUDENT]
+        nationality:
+          type: string
+          description: One of the canonical nationality choices.
+        id_type:
+          type: string
+          enum: [AADHAAR, PASSPORT, PAN_CARD]
+        id_value:
+          type: [string, 'null']
+          writeOnly: true
+          description: Passport or PAN value, or an optional masked last-four Aadhaar reference.
+    PassengerSummary:
+      type: object
+      required: [id, position, name, gender, age, pax_category, tourist_type, nationality, id_type]
+      properties:
+        id:
+          type: string
+        position:
+          type: integer
+        name:
+          type: string
+        gender:
+          type: string
+          enum: [MALE, FEMALE, OTHERS]
+        age:
+          type: integer
+        pax_category:
+          type: string
+          enum: [indian, foreigner, senior_citizen, student, children]
+        tourist_type:
+          type: string
+          enum: [INDIA_SAARC_OCI, FOREIGNER, STUDENT]
+        nationality:
+          type: string
+        id_type:
+          type: string
+          enum: [AADHAAR, PASSPORT, PAN_CARD]
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [name, agent_id, scheduled_at, settings, details, pax_count, passengers]
+      properties:
+        name:
+          type: string
+        agent_id:
+          type: string
+          description: ID of an existing agent.
+        scheduled_at:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp with an offset and at most millisecond precision.
+        settings:
+          $ref: '#/components/schemas/BookingSettings'
+        details:
+          $ref: '#/components/schemas/BookingDetails'
+        pax_count:
+          $ref: '#/components/schemas/PaxCounts'
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/PassengerInput'
+    UpdateBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      dependentRequired:
+        pax_count: [passengers]
+        passengers: [pax_count]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        agent_id:
+          type: string
+        scheduled_at:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp with an offset and at most millisecond precision.
+        settings:
+          $ref: '#/components/schemas/BookingSettings'
+        details:
+          $ref: '#/components/schemas/BookingDetails'
+        pax_count:
+          $ref: '#/components/schemas/PaxCounts'
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/PassengerInput'
+    BookingSummary:
+      type: object
+      required: [id, name, agent_id, status, scheduled_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        agent_id:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+        scheduled_at:
+          type: string
+          format: date-time
+        config_revision:
+          type: integer
+          minimum: 1
+          description: Included for admins.
+    BookingList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingSummary'
+        next_cursor:
+          type: [string, 'null']
+          description: Opaque cursor for the next page, or null when there is no next page.
+    BookingDetail:
+      type: object
+      required: [id, name, agent_id, status, scheduled_at, settings, details, pax_count, passengers, agent_feedback, config_revision, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        agent_id:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+        scheduled_at:
+          type: string
+          format: date-time
+        settings:
+          $ref: '#/components/schemas/BookingSettings'
+        details:
+          $ref: '#/components/schemas/BookingDetails'
+        pax_count:
+          $ref: '#/components/schemas/PaxCounts'
+        passengers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PassengerSummary'
+        agent_feedback:
+          type: [string, 'null']
+        config_revision:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    BookingResponse:
+      type: object
+      required: [booking]
+      properties:
+        booking:
+          $ref: '#/components/schemas/BookingDetail'
+    BookingFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_feedback]
+      properties:
+        agent_feedback:
+          type: [string, 'null']
+          maxLength: 2000
+          description: Plain text; null clears feedback.
+    BookingOptions:
+      type: object
+      required: [nationalities]
+      properties:
+        nationalities:
+          type: array
+          items:
+            type: string
+    PassengerIdentity:
+      type: object
+      required: [id_type, id_value]
+      properties:
+        id_type:
+          type: string
+          enum: [AADHAAR, PASSPORT, PAN_CARD]
+        id_value:
+          type: [string, 'null']
+          description: Allowed identity value, or null if none was recorded.
