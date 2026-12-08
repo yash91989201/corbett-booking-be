@@ -1,0 +1,117 @@
+# Bookings
+
+## Purpose
+
+Let admins prepare and assign booking records and let agents access their assigned records, retrieve allowed passenger identity, and leave feedback.
+
+## ADDED Requirements
+
+### Requirement: Booking access follows staff role and assignment
+
+Every admin SHALL be able to access every booking. An agent SHALL be able to list and open only their currently assigned bookings, including permitted passenger identity. Booking routes SHALL require a normal staff cookie session and valid CSRF protection for writes.
+
+#### Scenario: Admin opens another admin's booking
+- **WHEN** an admin lists or opens a booking created by a different admin
+- **THEN** the booking is in scope, including when its assigned agent account is removed
+
+#### Scenario: Agent requests a booking outside their assignment
+- **WHEN** an agent lists bookings or requests another agent's booking or passenger identity by ID
+- **THEN** the list includes only their own assignments and the direct request returns not found without exposing booking data
+
+#### Scenario: Request fails staff authorization
+- **WHEN** a caller lacks a normal eligible staff cookie session, or submits a write without valid CSRF protection
+- **THEN** the system denies access and makes no change
+
+### Requirement: Admins manage booking configuration
+
+Admins SHALL be able to create bookings with a name, an existing assigned agent, a scheduled time, settings, stay details, and passenger details. Creation SHALL capture the authenticated admin, set status to `CREATED`, and save the complete booking atomically. Admins SHALL be able to edit, reassign, or delete a booking in `CREATED`.
+
+#### Scenario: Admin creates and opens a complete booking
+- **WHEN** an admin submits valid configuration, stay details, and passengers for an existing agent
+- **THEN** the new booking has status `CREATED`, records the creator, and is visible to the assigned agent after commit
+
+#### Scenario: Admin updates a booking with stale data
+- **WHEN** an admin submits an update with a configuration revision that has since changed
+- **THEN** the API returns a conflict and preserves the latest configuration
+
+#### Scenario: Assignment changes
+- **WHEN** an admin reassigns a booking to a different agent
+- **THEN** the former agent loses booking and child access for subsequent requests, the new agent gains access, and the booking's feedback field is cleared
+
+#### Scenario: Staff account is permanently deleted
+- **WHEN** a creator admin or assigned agent account is permanently deleted
+- **THEN** the booking and its dependents remain available to admins, and the original creator ID remains recorded
+- **AND** a deleted agent is no longer assigned or able to access the booking
+
+#### Scenario: Admin deletes a booking before it starts
+- **WHEN** an admin deletes a `CREATED` booking
+- **THEN** the booking, stay details, and passenger records are no longer accessible
+
+#### Scenario: Admin tries to edit or delete a started booking
+- **WHEN** an admin attempts to change configuration, reassign, or delete a booking whose status is no longer `CREATED`
+- **THEN** the API returns a conflict without changing the booking or its history
+
+### Requirement: Stay details and passenger counts agree
+
+The system SHALL require a stay name, room name, 1–3 rooms, and check-out after check-in. It SHALL require 1–6 passenger rows. Each row SHALL belong to exactly one of `indian`, `foreigner`, `senior_citizen`, `student`, and `children`. All five counts SHALL match their respective passenger rows and sum to the roster size.
+
+#### Scenario: Senior traveler counts once
+- **WHEN** an Indian traveler aged 65 is assigned to `senior_citizen`
+- **THEN** the traveler increments only `senior_citizen`, and the server rejects a count that also includes that traveler under `indian`
+
+#### Scenario: Invalid room or passenger data is submitted
+- **WHEN** check-out is not after check-in, the room count exceeds three, the roster contains zero or more than six passengers, a category count differs from its rows, or a `senior_citizen` is under 60
+- **THEN** the system returns field validation errors and preserves the prior record if it exists
+
+#### Scenario: Admin changes the passenger roster
+- **WHEN** an admin submits a replacement roster and matching counts
+- **THEN** the booking shows the new rows and counts together after the write succeeds
+
+### Requirement: Passenger identity follows nationality rules
+
+Each passenger SHALL have a name, gender, age, tourist type, nationality from the supplied list, and allowed identity type. India SHALL allow Aadhaar, passport, or PAN card. Other nationalities SHALL require passport. Passport and PAN values SHALL be encrypted at rest. The first release SHALL accept only an optional masked last-four Aadhaar reference.
+
+#### Scenario: Passport or PAN identity is recorded
+- **WHEN** an admin supplies a valid passport or PAN value for an eligible passenger
+- **THEN** the authorized identity response can return the value and ordinary booking responses, logs and errors omit it
+
+#### Scenario: Unsupported identity input is rejected
+- **WHEN** an admin supplies a nationality absent from the list, a non-passport identity type for a non-Indian passenger, or a full Aadhaar number
+- **THEN** the system rejects that input and does not persist the unsupported data
+
+### Requirement: Booking settings are validated and declarative
+
+The booking SHALL store the scheduled instant and a typed settings object for a WhatsApp number override, payment method preference, phase-two accelerator, optional trigger window, QR zoom, and alert lead time. It SHALL treat settings as data. The booking API SHALL reject unknown keys and SHALL NOT accept OTPs or payment credentials as booking settings.
+
+#### Scenario: Admin sets booking timing and alert preferences
+- **WHEN** an admin submits an offset-bearing booking time, a valid trigger window, a nonnegative alert lead time, and multipliers from 1.1 through 2.0 inclusive
+- **THEN** the API accepts them and returns the timestamps as the same instants in UTC
+- **AND** stay dates remain date-only values
+
+#### Scenario: Booking omits a WhatsApp number override
+- **WHEN** an assigned booking has no override
+- **THEN** the API resolves the number from the assigned agent account without copying it into the booking record
+
+#### Scenario: Admin submits invalid settings
+- **WHEN** a multiplier falls outside the allowed range, a trigger end is at or before its effective start, or a request includes an unsupported setting
+- **THEN** the system returns field validation errors without applying the write
+
+### Requirement: Assigned agents can leave booking feedback
+
+An assigned agent SHALL be able to set, edit, or clear one optional `agent_feedback` text value of up to 2,000 characters on their booking. Admins SHALL be able to read it. The feedback operation SHALL alter feedback only.
+
+#### Scenario: Assigned agent shares their experience
+- **WHEN** the assigned agent submits valid feedback
+- **THEN** the booking detail returns that text to the agent and to admins while all other booking fields retain their values
+
+#### Scenario: Agent attempts a configuration update
+- **WHEN** an agent uses an admin write operation or includes booking configuration fields in the feedback request
+- **THEN** the system rejects the write without changing the booking
+
+### Requirement: Booking lists return redacted summaries
+
+Booking lists SHALL be paginated and SHALL return summary fields for the bookings the caller may access. The list SHALL exclude passenger data, private document details, contact numbers, result links, feedback, and run logs.
+
+#### Scenario: Staff opens a booking list
+- **WHEN** an authorized caller requests a page of bookings
+- **THEN** the page provides booking summaries without private or full booking detail fields

@@ -1,0 +1,41 @@
+# Booking web
+
+## Purpose
+
+Provide role-appropriate booking workflows in the staff web app for admins preparing bookings and agents handling assignments.
+
+## ADDED Requirements
+
+### Requirement: Staff can work with bookings in the web app
+
+The web app SHALL provide an admin bookings area and an assigned-agent bookings area under their respective signed-in role routes. It SHALL offer the booking actions permitted by the API and render form, loading, empty, failure, and permission states within the existing staff interface.
+
+#### Scenario: Admin manages a booking from the console
+- **WHEN** an admin opens Bookings and enters valid booking data
+- **THEN** the admin can save the booking, see its details, and use permitted row actions and a dedicated edit page for configuration
+- **AND** the detail shows Change history and Run logs as distinct views
+
+#### Scenario: Agent opens an assigned booking in the dashboard
+- **WHEN** an agent opens Bookings from the dashboard
+- **THEN** the list displays only their assignments, an assigned detail is readable, and the agent can set or clear feedback without being offered configuration edit controls
+
+#### Scenario: A web form is rejected
+- **WHEN** the API rejects a booking form with field validation errors or a stale revision
+- **THEN** the web app preserves entered values, focuses the first invalid field when present, and offers an explicit way to recover from a revision conflict
+
+### Requirement: Admins can manage selected bookings in bulk
+
+The admin bookings table SHALL allow selection of eligible `CREATED` bookings on the current page and provide bulk reassign and delete actions. Each action SHALL enforce the same rules as the individual action and report individual failures. Agent tables SHALL provide access to assigned details without configuration actions.
+
+#### Scenario: Admin reassigns selected bookings
+- **WHEN** an admin selects eligible bookings and confirms an existing target agent
+- **THEN** each eligible booking is reassigned through the same validations as a row reassignment
+- **AND** each failed booking remains identifiable so the admin can address it
+
+#### Scenario: A selected booking starts before bulk deletion
+- **WHEN** an admin confirms bulk deletion and one selected booking has started since the list was fetched
+- **THEN** the started booking is preserved, eligible deletions can succeed, and the table reports the individual result
+
+#### Scenario: Agent opens a booking row
+- **WHEN** an agent opens a booking from their assigned table
+- **THEN** the detail offers feedback and authorized reads, and the table exposes no booking selection or configuration actions
