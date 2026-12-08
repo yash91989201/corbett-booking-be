@@ -96,6 +96,9 @@ func TestBookingChangeEventsMigrationActorRetention(t *testing.T) {
 func TestBookingChangeEventsMigrationRollback(t *testing.T) {
 	database := openMigratedDatabase(t, 0)
 	if err := MigrateDown(database); err != nil {
+		t.Fatalf("roll back run records migration: %v", err)
+	}
+	if err := MigrateDown(database); err != nil {
 		t.Fatalf("roll back change events migration: %v", err)
 	}
 	assertTableExists(t, database, "booking_change_events", false)

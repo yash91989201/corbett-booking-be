@@ -431,6 +431,14 @@ func readDetail(queryer detailReader, id string) (*model.Booking, *model.Booking
 		FROM booking_passengers WHERE booking_id = $1 ORDER BY position`, id); err != nil {
 		return nil, nil, nil, err
 	}
+	result := &model.BookingResult{}
+	err = queryer.Get(result, `SELECT redirect_url, permit_pdf_url, amount_paise, created_at
+		FROM booking_results WHERE booking_id = $1`, id)
+	if err == nil {
+		booking.Result = result
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil, err
+	}
 	documents := []struct {
 		PassengerID string             `db:"passenger_id"`
 		Side        model.DocumentSide `db:"side"`

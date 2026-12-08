@@ -869,6 +869,48 @@ paths:
         '422':
           $ref: '#/components/responses/BookingInvalid'
 
+  /api/v1/bookings/{id}/logs:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    get:
+      tags: [Bookings]
+      operationId: listBookingLogs
+      summary: List booking run logs
+      description: Admin or currently assigned agent. Oldest-first append-only automation steps, separate from booking detail and change history. Log entries carry no identity, credential or payment values. Writes are internal and have no HTTP route.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: cursor
+          in: query
+          description: Opaque cursor returned by a previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of run logs.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingRunLogList'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
   /api/v1/bookings/{id}/feedback:
     parameters:
       - $ref: '#/components/parameters/BookingID'
@@ -1556,6 +1598,11 @@ components:
         updated_at:
           type: string
           format: date-time
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/BookingResult'
+            - type: 'null'
+          description: Present when the run completed with PERMIT; absent from list summaries.
     BookingResponse:
       type: object
       required: [booking]
@@ -1628,6 +1675,57 @@ components:
         new_name:
           type: [string, 'null']
           description: New passenger name, decrypted for passenger name changes only.
+    BookingResult:
+      type: object
+      required: [redirect_url, permit_pdf_url, amount_paise, created_at]
+      properties:
+        redirect_url:
+          type: string
+          format: uri
+        permit_pdf_url:
+          type: string
+          format: uri
+        amount_paise:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    BookingRunLogList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingRunLog'
+        next_cursor:
+          type: [string, 'null']
+          description: Opaque cursor for the next page, or null when there is no next page.
+    BookingRunLog:
+      type: object
+      required: [id, event_id, phase, step, outcome, duration_ms, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        event_id:
+          type: string
+          description: Producer event key, unique per booking.
+        phase:
+          type: string
+        step:
+          type: string
+        outcome:
+          type: string
+        duration_ms:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
     PassengerIdentity:
       type: object
       required: [id_type, id_value]

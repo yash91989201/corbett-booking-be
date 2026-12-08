@@ -25,6 +25,7 @@ type BookingService struct {
 	documents repository.BookingDocumentRepository
 	storage   storage.Storage
 	changes   repository.BookingChangeRepository
+	runs      repository.BookingRunRepository
 }
 
 func NewBookingService(bookings repository.BookingRepository, cipher *identitycrypto.Cipher) *BookingService {
@@ -34,6 +35,11 @@ func NewBookingService(bookings repository.BookingRepository, cipher *identitycr
 // UseChangeHistory adds the redacted staff edit history.
 func (s *BookingService) UseChangeHistory(changes repository.BookingChangeRepository) {
 	s.changes = changes
+}
+
+// UseRunRecords adds internal lifecycle, result and run-log persistence.
+func (s *BookingService) UseRunRecords(runs repository.BookingRunRepository) {
+	s.runs = runs
 }
 
 type CreateBookingInput struct {

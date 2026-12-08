@@ -32,7 +32,7 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 		"workspaces": false, "workspace_members": false, "workspace_invitations": false, "workspace_audit_events": false, "api_tokens": false,
 		"goals": false, "goal_entries": false,
 		"bookings": true, "booking_details": true, "booking_passengers": true,
-		"booking_change_events": true,
+		"booking_change_events": true, "booking_results": true, "booking_logs": true,
 	}
 	for table, want := range expected {
 		assertTableExists(t, database, table, want)
@@ -108,6 +108,9 @@ func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
 		t.Fatalf("insert existing user: %v", err)
 	}
 	if err := MigrateDown(configured.DB); err != nil {
+		t.Fatalf("roll back run records migration: %v", err)
+	}
+	if err := MigrateDown(configured.DB); err != nil {
 		t.Fatalf("roll back change history migration: %v", err)
 	}
 	if err := MigrateDown(configured.DB); err != nil {
@@ -165,5 +168,44 @@ func TestWorkspaceRemovalPreservesExistingStaffData(t *testing.T) {
 	}
 	if email != "kept@example.com" {
 		t.Fatalf("staff email = %q", email)
+	}
+}
+
+func TestBookingRunMigrationPreservesExistingBookings(t *testing.T) {
+	configured, err := Init(testpostgres.DatabaseURL(t))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer configured.DB.Close()
+	if err := setupGoose(); err != nil {
+		t.Fatalf("set up goose: %v", err)
+	}
+	if err := goose.UpTo(configured.DB, ".", 7); err != nil {
+		t.Fatalf("migrate to change history schema: %v", err)
+	}
+	if _, err := configured.DB.Exec(`INSERT INTO bookings (id, name, created_by_admin_id, scheduled_at)
+		VALUES ('kept-booking', 'Kept', 'kept-admin', '2030-01-01T10:00:00Z')`); err != nil {
+		t.Fatalf("insert booking: %v", err)
+	}
+	if err := RunMigrations(configured.DB); err != nil {
+		t.Fatalf("apply run records: %v", err)
+	}
+	assertTableExists(t, configured.DB, "booking_results", true)
+	assertTableExists(t, configured.DB, "booking_logs", true)
+	var status string
+	if err := configured.DB.QueryRow(`SELECT status FROM bookings WHERE id = 'kept-booking'`).Scan(&status); err != nil {
+		t.Fatalf("existing booking after upgrade: %v", err)
+	}
+	if status != "CREATED" {
+		t.Fatalf("existing booking status = %q", status)
+	}
+	for _, table := range []string{"booking_results", "booking_logs"} {
+		var count int
+		if err := configured.DB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s rows = %d, want 0", table, count)
+		}
 	}
 }

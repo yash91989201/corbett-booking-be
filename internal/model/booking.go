@@ -75,6 +75,8 @@ type Booking struct {
 	ConfigRevision      int64           `db:"config_revision" json:"config_revision"`
 	CreatedAt           time.Time       `db:"created_at" json:"created_at"`
 	UpdatedAt           time.Time       `db:"updated_at" json:"updated_at"`
+	// Result is populated on detail reads only when the run completed.
+	Result *BookingResult `db:"-" json:"result"`
 }
 
 type BookingDetails struct {
