@@ -202,6 +202,24 @@ func (h *BookingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	NoContent(w)
 }
+func (h *BookingHandler) Changes(w http.ResponseWriter, r *http.Request) {
+	noStore(w)
+	limit := 0
+	if s := r.URL.Query().Get("limit"); s != "" {
+		n, e := strconv.Atoi(s)
+		if e != nil || n == 0 {
+			ValidationError(w, map[string]string{"limit": "limit must be between 1 and 100"})
+			return
+		}
+		limit = n
+	}
+	v, e := h.bookings.Changes(ctxkeys.User(r.Context()), r.PathValue("id"), r.URL.Query().Get("cursor"), limit)
+	if e != nil {
+		ServiceError(w, e)
+		return
+	}
+	JSON(w, 200, v)
+}
 func (h *BookingHandler) Feedback(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	var v struct {

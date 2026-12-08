@@ -99,6 +99,9 @@ func TestBookingDocumentsMigrationUpgradesExistingBookings(t *testing.T) {
 func TestBookingDocumentsMigrationRollback(t *testing.T) {
 	database := openMigratedDatabase(t, 0)
 	if err := MigrateDown(database); err != nil {
+		t.Fatalf("roll back change history migration: %v", err)
+	}
+	if err := MigrateDown(database); err != nil {
 		t.Fatalf("roll back documents migration: %v", err)
 	}
 	assertTableExists(t, database, "booking_documents", false)

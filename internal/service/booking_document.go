@@ -89,7 +89,8 @@ func (s *BookingService) PutDocument(u *model.User, bookingID, passengerID, side
 		IDType: passenger.IDType, IDValueEncrypted: passenger.IDValueEncrypted,
 		IDValueKeyID: passenger.IDValueKeyID, Nationality: passenger.Nationality,
 	}
-	if err := s.documents.Finalize(bookingID, document.ID, passengerID, booking.ConfigRevision, identity); err != nil {
+	actor := model.ChangeActor{ID: u.ID, Role: *u.Role}
+	if err := s.documents.Finalize(bookingID, document.ID, passengerID, booking.ConfigRevision, identity, actor); err != nil {
 		s.discardDocument(document)
 		return err
 	}
@@ -150,7 +151,8 @@ func (s *BookingService) DeleteDocument(u *model.User, bookingID, passengerID, s
 	if _, ok := findPassenger(passengers, passengerID); !ok {
 		return repository.ErrBookingNotFound
 	}
-	if err := s.documents.Detach(bookingID, passengerID, documentSide, booking.ConfigRevision); err != nil {
+	actor := model.ChangeActor{ID: u.ID, Role: *u.Role}
+	if err := s.documents.Detach(bookingID, passengerID, documentSide, booking.ConfigRevision, actor); err != nil {
 		return err
 	}
 	_ = s.CleanupDocuments(10)
@@ -189,17 +191,17 @@ func (s *BookingService) CleanupDocuments(limit int) error {
 	return nil
 }
 
-// StartDocumentCleanup retries pending document cleanup on a fixed interval
-// until ctx is cancelled.
-func (s *BookingService) StartDocumentCleanup(ctx context.Context, interval time.Duration) {
-	if s.documents == nil || s.storage == nil {
+// StartCleanup retries document cleanup and expired change history on a fixed
+// interval until ctx is cancelled.
+func (s *BookingService) StartCleanup(ctx context.Context, interval time.Duration) {
+	if (s.documents == nil || s.storage == nil) && s.changes == nil {
 		return
 	}
 	if interval <= 0 {
 		interval = 10 * time.Minute
 	}
 	go func() {
-		_ = s.CleanupDocuments(100)
+		s.cleanup()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -207,10 +209,15 @@ func (s *BookingService) StartDocumentCleanup(ctx context.Context, interval time
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = s.CleanupDocuments(100)
+				s.cleanup()
 			}
 		}
 	}()
+}
+
+func (s *BookingService) cleanup() {
+	_ = s.CleanupDocuments(100)
+	_ = s.CleanupChangeHistory(1000)
 }
 
 func (s *BookingService) discardDocument(document *model.BookingDocument) {

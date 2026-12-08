@@ -55,8 +55,9 @@ func New(cfg *config.Config) (*App, error) {
 	}
 	bookings := service.NewBookingService(repository.NewBookingRepository(database), cipher)
 	bookings.UseDocuments(repository.NewBookingDocumentRepository(database), store)
+	bookings.UseChangeHistory(repository.NewBookingChangeRepository(database))
 	cleanupContext, cleanupCancel := context.WithCancel(context.Background())
-	bookings.StartDocumentCleanup(cleanupContext, 10*time.Minute)
+	bookings.StartCleanup(cleanupContext, 10*time.Minute)
 	application := &App{
 		Cfg:            cfg,
 		DB:             database,

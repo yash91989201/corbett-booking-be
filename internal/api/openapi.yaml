@@ -827,6 +827,48 @@ paths:
         '409':
           $ref: '#/components/responses/BookingConflict'
 
+  /api/v1/bookings/{id}/changes:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    get:
+      tags: [Bookings]
+      operationId: listBookingChanges
+      summary: List booking change history
+      description: Admin only. Newest-first staff edit history. Passenger name changes include decrypted previous and new names; identity, document, contact, settings and feedback values are redacted to field markers. Automation run logs are separate.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - name: cursor
+          in: query
+          description: Opaque cursor returned by a previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of redacted staff edits.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingChangeList'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
   /api/v1/bookings/{id}/feedback:
     parameters:
       - $ref: '#/components/parameters/BookingID'
@@ -1537,6 +1579,55 @@ components:
           type: array
           items:
             type: string
+    BookingChangeList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingChangeEvent'
+        next_cursor:
+          type: [string, 'null']
+          description: Opaque cursor for the next page, or null when there is no next page.
+    BookingChangeEvent:
+      type: object
+      required: [id, actor_id, actor_role, occurred_at, changes]
+      properties:
+        id:
+          type: integer
+          format: int64
+        actor_id:
+          type: string
+          description: Opaque staff account ID; kept after the account is deleted.
+        actor_role:
+          type: string
+          enum: [super_admin, admin, agent]
+        occurred_at:
+          type: string
+          format: date-time
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingChangeField'
+    BookingChangeField:
+      type: object
+      required: [field, operation]
+      description: Field-level edit. Sensitive values are represented only by their field marker.
+      properties:
+        field:
+          type: string
+        operation:
+          type: string
+          enum: [create, update, delete, clear]
+        passenger_id:
+          type: string
+        old_name:
+          type: [string, 'null']
+          description: Previous passenger name, decrypted for passenger name changes only.
+        new_name:
+          type: [string, 'null']
+          description: New passenger name, decrypted for passenger name changes only.
     PassengerIdentity:
       type: object
       required: [id_type, id_value]

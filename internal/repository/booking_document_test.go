@@ -24,6 +24,8 @@ func testDocument(id string, side model.DocumentSide) *model.BookingDocument {
 	}
 }
 
+var documentActor = model.ChangeActor{ID: "document-admin", Role: model.RoleAdmin}
+
 func documentIdentity(passenger model.BookingPassenger) repository.PassengerIdentity {
 	return repository.PassengerIdentity{
 		IDType:           passenger.IDType,
@@ -64,7 +66,7 @@ func TestBookingDocumentRepositoryAttachReplaceAndDetach(t *testing.T) {
 	if front.ObjectKey != "booking-documents/"+front.ID+"/FRONT" {
 		t.Fatalf("object key = %q", front.ObjectKey)
 	}
-	if err := documents.Finalize("doc-booking", front.ID, passenger.ID, 1, documentIdentity(passenger)); err != nil {
+	if err := documents.Finalize("doc-booking", front.ID, passenger.ID, 1, documentIdentity(passenger), documentActor); err != nil {
 		t.Fatalf("Finalize() error = %v", err)
 	}
 	booking, passengers := loadDetail(t, bookings, "doc-booking")
@@ -80,15 +82,18 @@ func TestBookingDocumentRepositoryAttachReplaceAndDetach(t *testing.T) {
 	}
 
 	stale := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("doc-booking", stale.ID, passenger.ID, 1, documentIdentity(passenger)); !errors.Is(err, repository.ErrBookingRevisionStale) {
+	if err := documents.Finalize("doc-booking", stale.ID, passenger.ID, 1, documentIdentity(passenger), documentActor); !errors.Is(err, repository.ErrBookingRevisionStale) {
 		t.Fatalf("stale Finalize() error = %v", err)
+	}
+	if got := countBookingChangeEvents(t, database); got != 1 {
+		t.Fatalf("events after stale finalize = %d, want 1", got)
 	}
 	if _, err := documents.Get("doc-booking", passenger.ID, model.DocumentSideFront); err != nil {
 		t.Fatalf("previous document lost after stale finalize: %v", err)
 	}
 
 	replacement := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("doc-booking", replacement.ID, passenger.ID, 2, documentIdentity(passenger)); err != nil {
+	if err := documents.Finalize("doc-booking", replacement.ID, passenger.ID, 2, documentIdentity(passenger), documentActor); err != nil {
 		t.Fatalf("replacement Finalize() error = %v", err)
 	}
 	loaded, err = documents.Get("doc-booking", passenger.ID, model.DocumentSideFront)
@@ -100,17 +105,23 @@ func TestBookingDocumentRepositoryAttachReplaceAndDetach(t *testing.T) {
 		t.Fatalf("previous row not detached: %d, %v", detached, err)
 	}
 
-	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 2); !errors.Is(err, repository.ErrBookingRevisionStale) {
+	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 2, documentActor); !errors.Is(err, repository.ErrBookingRevisionStale) {
 		t.Fatalf("stale Detach() error = %v", err)
 	}
-	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 3); err != nil {
+	if got := countBookingChangeEvents(t, database); got != 2 {
+		t.Fatalf("events after stale detach = %d, want 2", got)
+	}
+	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 3, documentActor); err != nil {
 		t.Fatalf("Detach() error = %v", err)
 	}
 	if _, err := documents.Get("doc-booking", passenger.ID, model.DocumentSideFront); !errors.Is(err, repository.ErrDocumentNotFound) {
 		t.Fatalf("Get() after detach error = %v", err)
 	}
-	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 4); !errors.Is(err, repository.ErrDocumentNotFound) {
+	if err := documents.Detach("doc-booking", passenger.ID, model.DocumentSideFront, 4, documentActor); !errors.Is(err, repository.ErrDocumentNotFound) {
 		t.Fatalf("second Detach() error = %v", err)
+	}
+	if got := countBookingChangeEvents(t, database); got != 3 {
+		t.Fatalf("events after failed second detach = %d, want 3", got)
 	}
 }
 
@@ -131,7 +142,7 @@ func TestBookingDocumentRepositoryParallelReplacementOneWins(t *testing.T) {
 		wait.Add(1)
 		go func(index int, id string) {
 			defer wait.Done()
-			errs[index] = documents.Finalize("parallel-booking", id, passenger.ID, 1, documentIdentity(passenger))
+			errs[index] = documents.Finalize("parallel-booking", id, passenger.ID, 1, documentIdentity(passenger), documentActor)
 		}(i, document.ID)
 	}
 	wait.Wait()
@@ -148,6 +159,9 @@ func TestBookingDocumentRepositoryParallelReplacementOneWins(t *testing.T) {
 	}
 	if success != 1 || stale != 1 {
 		t.Fatalf("success = %d stale = %d", success, stale)
+	}
+	if got := countBookingChangeEvents(t, database); got != 1 {
+		t.Fatalf("events after parallel finalize = %d, want 1", got)
 	}
 	var attached int
 	if err := database.Get(&attached, `SELECT COUNT(*) FROM booking_documents WHERE state = 'ATTACHED'`); err != nil || attached != 1 {
@@ -167,12 +181,12 @@ func TestBookingDocumentRepositoryRejectsIdentityChangeAndForeignPassenger(t *te
 	document := stageDocument(t, documents, model.DocumentSideBack)
 	changed := documentIdentity(passenger)
 	changed.Nationality = "Nepal"
-	if err := documents.Finalize("identity-booking", document.ID, passenger.ID, 1, changed); !errors.Is(err, repository.ErrBookingRevisionStale) {
+	if err := documents.Finalize("identity-booking", document.ID, passenger.ID, 1, changed, documentActor); !errors.Is(err, repository.ErrBookingRevisionStale) {
 		t.Fatalf("identity mismatch error = %v", err)
 	}
 
 	foreign := stageDocument(t, documents, model.DocumentSideBack)
-	if err := documents.Finalize("identity-booking", foreign.ID, "missing-passenger", 1, documentIdentity(passenger)); !errors.Is(err, repository.ErrBookingNotFound) {
+	if err := documents.Finalize("identity-booking", foreign.ID, "missing-passenger", 1, documentIdentity(passenger), documentActor); !errors.Is(err, repository.ErrBookingNotFound) {
 		t.Fatalf("foreign passenger error = %v", err)
 	}
 	if _, err := documents.Get("identity-booking", passenger.ID, model.DocumentSideBack); !errors.Is(err, repository.ErrDocumentNotFound) {
@@ -190,7 +204,7 @@ func TestBookingDocumentRepositoryCleanup(t *testing.T) {
 	passenger := passengers[1]
 
 	attached := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("cleanup-booking", attached.ID, passenger.ID, 1, documentIdentity(passenger)); err != nil {
+	if err := documents.Finalize("cleanup-booking", attached.ID, passenger.ID, 1, documentIdentity(passenger), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	fresh := stageDocument(t, documents, model.DocumentSideBack)
@@ -208,7 +222,7 @@ func TestBookingDocumentRepositoryCleanup(t *testing.T) {
 			t.Fatal("attached document was selected for cleanup")
 		}
 	}
-	if err := documents.Detach("cleanup-booking", passenger.ID, model.DocumentSideFront, 2); err != nil {
+	if err := documents.Detach("cleanup-booking", passenger.ID, model.DocumentSideFront, 2, documentActor); err != nil {
 		t.Fatal(err)
 	}
 
@@ -254,11 +268,11 @@ func TestBookingRepositoryRosterAndBookingDeletionDetachDocuments(t *testing.T) 
 	booking, passengers := loadDetail(t, bookings, "roster-booking")
 	front := stageDocument(t, documents, model.DocumentSideFront)
 	back := stageDocument(t, documents, model.DocumentSideBack)
-	if err := documents.Finalize("roster-booking", front.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1])); err != nil {
+	if err := documents.Finalize("roster-booking", front.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	booking, passengers = loadDetail(t, bookings, "roster-booking")
-	if err := documents.Finalize("roster-booking", back.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1])); err != nil {
+	if err := documents.Finalize("roster-booking", back.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,7 +324,7 @@ func TestBookingRepositoryDeleteDetachesAttachedDocument(t *testing.T) {
 	mustCreateBooking(t, bookings, "delete-booking", &agent.ID, "doc-admin", time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	booking, passengers := loadDetail(t, bookings, "delete-booking")
 	document := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("delete-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1])); err != nil {
+	if err := documents.Finalize("delete-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	if err := bookings.Delete("delete-booking"); err != nil {
@@ -334,7 +348,7 @@ func TestBookingRepositoryRosterRemovalDetachesAttachedDocument(t *testing.T) {
 	mustCreateBooking(t, bookings, "remove-booking", &agent.ID, "doc-admin", time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	booking, passengers := loadDetail(t, bookings, "remove-booking")
 	document := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("remove-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1])); err != nil {
+	if err := documents.Finalize("remove-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	booking, passengers = loadDetail(t, bookings, "remove-booking")
@@ -359,7 +373,7 @@ func TestBookingDocumentRepositoryIdentityTypeChangeDetachesDocument(t *testing.
 	mustCreateBooking(t, bookings, "type-booking", &agent.ID, "doc-admin", time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	booking, passengers := loadDetail(t, bookings, "type-booking")
 	document := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("type-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1])); err != nil {
+	if err := documents.Finalize("type-booking", document.ID, passengers[1].ID, booking.ConfigRevision, documentIdentity(passengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	booking, passengers = loadDetail(t, bookings, "type-booking")
@@ -384,11 +398,11 @@ func TestBookingDocumentRepositoryDetachRequiresPassengerOnBooking(t *testing.T)
 	owner, ownerPassengers := loadDetail(t, bookings, "owner-booking")
 	_, otherPassengers := loadDetail(t, bookings, "other-booking")
 	document := stageDocument(t, documents, model.DocumentSideFront)
-	if err := documents.Finalize("owner-booking", document.ID, ownerPassengers[1].ID, owner.ConfigRevision, documentIdentity(ownerPassengers[1])); err != nil {
+	if err := documents.Finalize("owner-booking", document.ID, ownerPassengers[1].ID, owner.ConfigRevision, documentIdentity(ownerPassengers[1]), documentActor); err != nil {
 		t.Fatal(err)
 	}
 	owner, _ = loadDetail(t, bookings, "owner-booking")
-	if err := documents.Detach("owner-booking", otherPassengers[1].ID, model.DocumentSideFront, owner.ConfigRevision); !errors.Is(err, repository.ErrBookingNotFound) {
+	if err := documents.Detach("owner-booking", otherPassengers[1].ID, model.DocumentSideFront, owner.ConfigRevision, documentActor); !errors.Is(err, repository.ErrBookingNotFound) {
 		t.Fatalf("foreign Detach() = %v", err)
 	}
 	if _, err := documents.Get("owner-booking", ownerPassengers[1].ID, model.DocumentSideFront); err != nil {

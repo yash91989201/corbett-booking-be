@@ -45,6 +45,8 @@ type BookingPatch struct {
 	Settings         *model.BookingSettings
 	Details          *model.BookingDetails
 	Passengers       *[]model.BookingPassenger
+	Actor            model.ChangeActor
+	Changes          []model.BookingChange
 }
 
 // BookingRepository owns booking reads and the transactions that keep a
@@ -201,6 +203,20 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 	}
 
 	agentChanged := patch.AgentID != nil && (current.AgentID == nil || *current.AgentID != *patch.AgentID)
+	if agentChanged {
+		// Feedback does not advance config_revision, so its clear marker must
+		// be decided from the locked row, not the caller's earlier snapshot.
+		reconciled := patch.Changes[:0]
+		for _, change := range patch.Changes {
+			if change.Field != "agent_feedback" {
+				reconciled = append(reconciled, change)
+			}
+		}
+		if current.AgentFeedback != nil {
+			reconciled = append(reconciled, model.BookingChange{Field: "agent_feedback", Operation: "clear"})
+		}
+		patch.Changes = reconciled
+	}
 	if patch.Name != nil {
 		current.Name = *patch.Name
 	}
@@ -300,6 +316,12 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 		}
 	}
 
+	if err := insertChangeEvent(tx, &model.BookingChangeEvent{
+		BookingID: id, ActorID: patch.Actor.ID, ActorRole: patch.Actor.Role,
+		OccurredAt: time.Now().UTC(), Changes: patch.Changes,
+	}); err != nil {
+		return nil, nil, nil, err
+	}
 	booking, details, passengers, err := readDetail(tx, id)
 	if err != nil {
 		return nil, nil, nil, err
@@ -352,19 +374,35 @@ func (r *bookingRepository) SetFeedback(id, agentID string, feedback *string) er
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var currentAgent *string
-	err = tx.Get(&currentAgent, `SELECT agent_id FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	current := struct {
+		AgentID  *string `db:"agent_id"`
+		Feedback *string `db:"agent_feedback"`
+	}{}
+	err = tx.Get(&current, `SELECT agent_id, agent_feedback FROM bookings WHERE id = $1 FOR UPDATE`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if currentAgent == nil || *currentAgent != agentID {
+	if current.AgentID == nil || *current.AgentID != agentID {
 		return ErrBookingNotFound
 	}
 	if _, err := tx.Exec(`UPDATE bookings SET agent_feedback = $2 WHERE id = $1`, id, feedback); err != nil {
 		return err
+	}
+	if !sameString(current.Feedback, feedback) {
+		operation := "update"
+		if feedback == nil {
+			operation = "clear"
+		}
+		if err := insertChangeEvent(tx, &model.BookingChangeEvent{
+			BookingID: id, ActorID: agentID, ActorRole: model.RoleAgent,
+			OccurredAt: time.Now().UTC(),
+			Changes:    []model.BookingChange{{Field: "agent_feedback", Operation: operation}},
+		}); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -56,6 +56,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	documents := testutil.NewMemoryStorage()
 	bookings := service.NewBookingService(repository.NewBookingRepository(database), cipher)
 	bookings.UseDocuments(repository.NewBookingDocumentRepository(database), documents)
+	bookings.UseChangeHistory(repository.NewBookingChangeRepository(database))
 	environment := &apiEnvironment{
 		database:  database,
 		auth:      auth,

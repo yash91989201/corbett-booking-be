@@ -25,8 +25,8 @@ type PassengerIdentity struct {
 // transactions that attach, replace, detach, and clean it up.
 type BookingDocumentRepository interface {
 	Stage(document *model.BookingDocument) error
-	Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity PassengerIdentity) error
-	Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64) error
+	Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity PassengerIdentity, actor model.ChangeActor) error
+	Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64, actor model.ChangeActor) error
 	Get(bookingID, passengerID string, side model.DocumentSide) (*model.BookingDocument, error)
 	CleanupCandidates(stagingBefore time.Time, limit int) ([]model.BookingDocument, error)
 	ClaimCandidate(id string, stagingBefore time.Time) (objectKey string, claimed bool, err error)
@@ -50,7 +50,7 @@ func (r *bookingDocumentRepository) Stage(document *model.BookingDocument) error
 		model.DocumentStateStaging, document.ExpiresAt).Scan(&document.ObjectKey)
 }
 
-func (r *bookingDocumentRepository) Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity PassengerIdentity) error {
+func (r *bookingDocumentRepository) Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity PassengerIdentity, actor model.ChangeActor) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return err
@@ -102,12 +102,21 @@ func (r *bookingDocumentRepository) Finalize(bookingID, documentID, passengerID 
 		return err
 	}
 	now := time.Now()
-	if _, err := tx.Exec(`
+	replaced, err := tx.Exec(`
 		UPDATE booking_documents
 		SET state = 'DETACHED', passenger_id = NULL, updated_at = $3
 		WHERE passenger_id = $1 AND side = $2 AND state = 'ATTACHED'
-	`, passengerID, side, now); err != nil {
+	`, passengerID, side, now)
+	if err != nil {
 		return err
+	}
+	previous, err := replaced.RowsAffected()
+	if err != nil {
+		return err
+	}
+	operation := "create"
+	if previous > 0 {
+		operation = "update"
 	}
 	result, err := tx.Exec(`
 		UPDATE booking_documents
@@ -129,10 +138,19 @@ func (r *bookingDocumentRepository) Finalize(bookingID, documentID, passengerID 
 	`, bookingID, now); err != nil {
 		return err
 	}
+	if err := insertChangeEvent(tx, &model.BookingChangeEvent{
+		BookingID: bookingID, ActorID: actor.ID, ActorRole: actor.Role,
+		OccurredAt: now.UTC(),
+		Changes: []model.BookingChange{{
+			Field: "passengers." + passengerID + ".documents." + string(side), Operation: operation, PassengerID: passengerID,
+		}},
+	}); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
-func (r *bookingDocumentRepository) Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64) error {
+func (r *bookingDocumentRepository) Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64, actor model.ChangeActor) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return err
@@ -183,6 +201,15 @@ func (r *bookingDocumentRepository) Detach(bookingID, passengerID string, side m
 	if _, err := tx.Exec(`
 		UPDATE bookings SET config_revision = config_revision + 1, updated_at = $2 WHERE id = $1
 	`, bookingID, now); err != nil {
+		return err
+	}
+	if err := insertChangeEvent(tx, &model.BookingChangeEvent{
+		BookingID: bookingID, ActorID: actor.ID, ActorRole: actor.Role,
+		OccurredAt: now.UTC(),
+		Changes: []model.BookingChange{{
+			Field: "passengers." + passengerID + ".documents." + string(side), Operation: "delete", PassengerID: passengerID,
+		}},
+	}); err != nil {
 		return err
 	}
 	return tx.Commit()

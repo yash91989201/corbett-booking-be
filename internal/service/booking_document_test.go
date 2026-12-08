@@ -41,7 +41,7 @@ func (f *documentFixture) Stage(document *model.BookingDocument) error {
 	return nil
 }
 
-func (f *documentFixture) Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity repository.PassengerIdentity) error {
+func (f *documentFixture) Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity repository.PassengerIdentity, _ model.ChangeActor) error {
 	if f.finalizeErr != nil {
 		return f.finalizeErr
 	}
@@ -60,7 +60,7 @@ func (f *documentFixture) Finalize(bookingID, documentID, passengerID string, ex
 	return nil
 }
 
-func (f *documentFixture) Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64) error {
+func (f *documentFixture) Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64, _ model.ChangeActor) error {
 	key := documentKey(passengerID, side)
 	document, ok := f.attached[key]
 	if !ok {

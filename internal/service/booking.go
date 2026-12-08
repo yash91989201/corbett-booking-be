@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,10 +24,16 @@ type BookingService struct {
 	cipher    *identitycrypto.Cipher
 	documents repository.BookingDocumentRepository
 	storage   storage.Storage
+	changes   repository.BookingChangeRepository
 }
 
 func NewBookingService(bookings repository.BookingRepository, cipher *identitycrypto.Cipher) *BookingService {
 	return &BookingService{bookings: bookings, cipher: cipher}
+}
+
+// UseChangeHistory adds the redacted staff edit history.
+func (s *BookingService) UseChangeHistory(changes repository.BookingChangeRepository) {
+	s.changes = changes
 }
 
 type CreateBookingInput struct {
@@ -65,6 +72,28 @@ type BookingSummary struct {
 type BookingPage struct {
 	Bookings   []BookingSummary `json:"bookings"`
 	NextCursor string           `json:"next_cursor,omitempty"`
+}
+
+// BookingChangeField is one redacted edit with passenger names decrypted.
+type BookingChangeField struct {
+	Field       string  `json:"field"`
+	Operation   string  `json:"operation"`
+	PassengerID string  `json:"passenger_id,omitempty"`
+	OldName     *string `json:"old_name,omitempty"`
+	NewName     *string `json:"new_name,omitempty"`
+}
+
+type BookingChangeView struct {
+	ID         int64                `json:"id"`
+	ActorID    string               `json:"actor_id"`
+	ActorRole  string               `json:"actor_role"`
+	OccurredAt time.Time            `json:"occurred_at"`
+	Changes    []BookingChangeField `json:"changes"`
+}
+
+type BookingChangePage struct {
+	Items      []BookingChangeView `json:"items"`
+	NextCursor *string             `json:"next_cursor"`
 }
 
 func bookingRole(u *model.User, adminOnly bool) error {
@@ -226,6 +255,76 @@ func (s *BookingService) Delete(u *model.User, id string) error {
 	}
 	return s.bookings.Delete(id)
 }
+func (s *BookingService) Changes(u *model.User, id, cursor string, limit int) (*BookingChangePage, error) {
+	if err := bookingRole(u, true); err != nil {
+		return nil, err
+	}
+	if _, _, _, err := s.bookings.Detail(id); err != nil {
+		return nil, err
+	}
+	if s.changes == nil {
+		return nil, errors.New("booking change history is not configured")
+	}
+	var before int64
+	if cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil {
+			return nil, BookingFieldErrors{"cursor": "invalid cursor"}
+		}
+		before, err = strconv.ParseInt(string(raw), 10, 64)
+		if err != nil || before < 1 {
+			return nil, BookingFieldErrors{"cursor": "invalid cursor"}
+		}
+	}
+	if limit == 0 {
+		limit = 25
+	}
+	if limit < 1 || limit > 100 {
+		return nil, BookingFieldErrors{"limit": "limit must be between 1 and 100"}
+	}
+	events, more, err := s.changes.List(id, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	page := &BookingChangePage{Items: make([]BookingChangeView, 0, len(events))}
+	for _, event := range events {
+		view := BookingChangeView{
+			ID: event.ID, ActorID: event.ActorID, ActorRole: event.ActorRole,
+			OccurredAt: event.OccurredAt.UTC(), Changes: make([]BookingChangeField, 0, len(event.Changes)),
+		}
+		for _, change := range event.Changes {
+			field := BookingChangeField{Field: change.Field, Operation: change.Operation, PassengerID: change.PassengerID}
+			if change.OldNameEncrypted != nil {
+				name, err := s.decryptChangeName(id, change, *change.OldNameEncrypted)
+				if err != nil {
+					return nil, err
+				}
+				field.OldName = &name
+			}
+			if change.NewNameEncrypted != nil {
+				name, err := s.decryptChangeName(id, change, *change.NewNameEncrypted)
+				if err != nil {
+					return nil, err
+				}
+				field.NewName = &name
+			}
+			view.Changes = append(view.Changes, field)
+		}
+		page.Items = append(page.Items, view)
+	}
+	if more && len(events) > 0 {
+		next := base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(events[len(events)-1].ID, 10)))
+		page.NextCursor = &next
+	}
+	return page, nil
+}
+func (s *BookingService) CleanupChangeHistory(limit int) error {
+	if s.changes == nil {
+		return nil
+	}
+	_, err := s.changes.Prune(time.Now().Add(-model.AdminAuditRetention), limit)
+	return err
+}
 func (s *BookingService) Feedback(u *model.User, id string, value *string) error {
 	if err := bookingRole(u, false); err != nil {
 		return err
@@ -242,7 +341,7 @@ func (s *BookingService) Update(u *model.User, id string, in UpdateBookingInput)
 	if err := bookingRole(u, true); err != nil {
 		return nil, err
 	}
-	b, _, old, err := s.load(u, id)
+	b, details, old, err := s.load(u, id)
 	if err != nil {
 		return nil, err
 	}
@@ -310,6 +409,11 @@ func (s *BookingService) Update(u *model.User, id string, in UpdateBookingInput)
 		}
 		patch.Passengers = &p
 	}
+	patch.Changes, err = s.updateChanges(id, b, details, old, patch)
+	if err != nil {
+		return nil, err
+	}
+	patch.Actor = model.ChangeActor{ID: u.ID, Role: *u.Role}
 	b, d, p, err := s.bookings.Update(id, patch)
 	if err != nil {
 		return nil, err
@@ -366,4 +470,211 @@ func (s *BookingService) roster(bookingID string, inputs []PassengerInput, old [
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+const bookingChangeNameContext = "booking-change:passenger-name"
+
+// updateChanges compares the persisted booking with the validated patch.
+// Only non-sensitive values are recorded; passenger names are sealed with the
+// audit context so the history can show them without storing plaintext.
+func (s *BookingService) updateChanges(bookingID string, current *model.Booking, details *model.BookingDetails, old []model.BookingPassenger, patch repository.BookingPatch) ([]model.BookingChange, error) {
+	changes := []model.BookingChange{}
+	add := func(field, operation string) {
+		changes = append(changes, model.BookingChange{Field: field, Operation: operation})
+	}
+	addPassenger := func(field, operation, passengerID string) {
+		changes = append(changes, model.BookingChange{Field: field, Operation: operation, PassengerID: passengerID})
+	}
+	if patch.Name != nil && *patch.Name != current.Name {
+		add("name", "update")
+	}
+	if patch.AgentID != nil && (current.AgentID == nil || *current.AgentID != *patch.AgentID) {
+		add("agent_id", "update")
+		if current.AgentFeedback != nil {
+			add("agent_feedback", "clear")
+		}
+	}
+	if patch.ScheduledAt != nil && !patch.ScheduledAt.Equal(current.ScheduledAt) {
+		add("scheduled_at", "update")
+	}
+	if patch.Settings != nil {
+		next, previous := *patch.Settings, current.Settings
+		for _, field := range []struct {
+			name    string
+			changed bool
+		}{
+			{"settings.whatsapp_number", !changeStringEqual(next.WhatsAppNumber, previous.WhatsAppNumber)},
+			{"settings.payment_type", !changeStringEqual(next.PaymentType, previous.PaymentType)},
+			{"settings.phase_2_accelerator", !changeFloatEqual(next.Phase2Accelerator, previous.Phase2Accelerator)},
+			{"settings.auto_trigger_start_at", !changeTimeEqual(next.AutoTriggerStartAt, previous.AutoTriggerStartAt)},
+			{"settings.auto_trigger_end_at", !changeTimeEqual(next.AutoTriggerEndAt, previous.AutoTriggerEndAt)},
+			{"settings.qr_zoom", !changeFloatEqual(next.QRZoom, previous.QRZoom)},
+			{"settings.booking_alert_minutes", !changeIntEqual(next.BookingAlertMinutes, previous.BookingAlertMinutes)},
+		} {
+			if field.changed {
+				add(field.name, "update")
+			}
+		}
+	}
+	if patch.Details != nil {
+		next := *patch.Details
+		if !next.CheckIn.Equal(details.CheckIn) {
+			add("details.check_in", "update")
+		}
+		if !next.CheckOut.Equal(details.CheckOut) {
+			add("details.check_out", "update")
+		}
+		if next.RoomCount != details.RoomCount {
+			add("details.room_count", "update")
+		}
+		if next.StayName != details.StayName {
+			add("details.stay_name", "update")
+		}
+		if next.RoomName != details.RoomName {
+			add("details.room_name", "update")
+		}
+	}
+	if patch.Passengers != nil {
+		oldByID := make(map[string]model.BookingPassenger, len(old))
+		for _, passenger := range old {
+			oldByID[passenger.ID] = passenger
+		}
+		newByID := make(map[string]model.BookingPassenger, len(*patch.Passengers))
+		for _, passenger := range *patch.Passengers {
+			newByID[passenger.ID] = passenger
+		}
+		for _, previous := range old {
+			next, kept := newByID[previous.ID]
+			if !kept {
+				change := model.BookingChange{Field: "passengers." + previous.ID, Operation: "delete", PassengerID: previous.ID}
+				encrypted, key, err := s.encryptChangeName(bookingID, previous.ID, previous.Name)
+				if err != nil {
+					return nil, err
+				}
+				change.OldNameEncrypted, change.NameKeyID = encrypted, key
+				changes = append(changes, change)
+				addDroppedDocuments(&changes, previous)
+				continue
+			}
+			id := previous.ID
+			if previous.Position != next.Position {
+				addPassenger("passengers."+id+".position", "update", id)
+			}
+			if previous.Name != next.Name {
+				change := model.BookingChange{Field: "passengers." + id + ".name", Operation: "update", PassengerID: id}
+				oldName, key, err := s.encryptChangeName(bookingID, id, previous.Name)
+				if err != nil {
+					return nil, err
+				}
+				newName, _, err := s.encryptChangeName(bookingID, id, next.Name)
+				if err != nil {
+					return nil, err
+				}
+				change.OldNameEncrypted, change.NewNameEncrypted, change.NameKeyID = oldName, newName, key
+				changes = append(changes, change)
+			}
+			if previous.Gender != next.Gender {
+				addPassenger("passengers."+id+".gender", "update", id)
+			}
+			if previous.Age != next.Age {
+				addPassenger("passengers."+id+".age", "update", id)
+			}
+			if previous.PaxCategory != next.PaxCategory {
+				addPassenger("passengers."+id+".pax_category", "update", id)
+			}
+			if previous.TouristType != next.TouristType {
+				addPassenger("passengers."+id+".tourist_type", "update", id)
+			}
+			if previous.Nationality != next.Nationality {
+				addPassenger("passengers."+id+".nationality", "update", id)
+			}
+			identityChanged := previous.IDType != next.IDType || previous.Nationality != next.Nationality ||
+				!changeStringEqual(previous.IDValueEncrypted, next.IDValueEncrypted) ||
+				!changeStringEqual(previous.IDValueKeyID, next.IDValueKeyID)
+			if previous.IDType != next.IDType {
+				addPassenger("passengers."+id+".id_type", "update", id)
+			}
+			if !changeStringEqual(previous.IDValueEncrypted, next.IDValueEncrypted) ||
+				!changeStringEqual(previous.IDValueKeyID, next.IDValueKeyID) {
+				addPassenger("passengers."+id+".id_value", "update", id)
+			}
+			if identityChanged {
+				addDroppedDocuments(&changes, previous)
+			}
+		}
+		for _, next := range *patch.Passengers {
+			if _, exists := oldByID[next.ID]; exists {
+				continue
+			}
+			change := model.BookingChange{Field: "passengers." + next.ID, Operation: "create", PassengerID: next.ID}
+			encrypted, key, err := s.encryptChangeName(bookingID, next.ID, next.Name)
+			if err != nil {
+				return nil, err
+			}
+			change.NewNameEncrypted, change.NameKeyID = encrypted, key
+			changes = append(changes, change)
+		}
+	}
+	return changes, nil
+}
+
+func (s *BookingService) encryptChangeName(bookingID, passengerID, name string) (*string, *string, error) {
+	if s.cipher == nil {
+		return nil, nil, identitycrypto.ErrInvalidKey
+	}
+	encrypted, key, err := s.cipher.Encrypt(bookingID, passengerID, bookingChangeNameContext, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &encrypted, &key, nil
+}
+
+func (s *BookingService) decryptChangeName(bookingID string, change model.BookingChange, encrypted string) (string, error) {
+	if s.cipher == nil || change.NameKeyID == nil {
+		return "", identitycrypto.ErrInvalidCipher
+	}
+	return s.cipher.Decrypt(bookingID, change.PassengerID, bookingChangeNameContext, encrypted, *change.NameKeyID)
+}
+
+func changeStringEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func changeTimeEqual(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
+}
+
+func changeFloatEqual(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func changeIntEqual(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+// addDroppedDocuments records attachments the repository detaches when a
+// passenger is removed or its identity changes.
+func addDroppedDocuments(changes *[]model.BookingChange, passenger model.BookingPassenger) {
+	if passenger.Documents.Front {
+		*changes = append(*changes, model.BookingChange{
+			Field: "passengers." + passenger.ID + ".documents.FRONT", Operation: "delete", PassengerID: passenger.ID,
+		})
+	}
+	if passenger.Documents.Back {
+		*changes = append(*changes, model.BookingChange{
+			Field: "passengers." + passenger.ID + ".documents.BACK", Operation: "delete", PassengerID: passenger.ID,
+		})
+	}
 }

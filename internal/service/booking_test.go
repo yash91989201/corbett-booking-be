@@ -14,9 +14,10 @@ import (
 )
 
 type bookingFixture struct {
-	b *model.Booking
-	d *model.BookingDetails
-	p []model.BookingPassenger
+	b         *model.Booking
+	d         *model.BookingDetails
+	p         []model.BookingPassenger
+	lastPatch repository.BookingPatch
 }
 
 func (f *bookingFixture) Create(b *model.Booking, d *model.BookingDetails, p []model.BookingPassenger) error {
@@ -39,6 +40,7 @@ func (f *bookingFixture) List(agent *string, c *repository.BookingCursor, limit 
 	return []repository.BookingListRow{{ID: f.b.ID, ConfigRevision: f.b.ConfigRevision}}, false, nil
 }
 func (f *bookingFixture) Update(id string, p repository.BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
+	f.lastPatch = p
 	if f.b.ConfigRevision != p.ExpectedRevision {
 		return nil, nil, nil, repository.ErrBookingRevisionStale
 	}
