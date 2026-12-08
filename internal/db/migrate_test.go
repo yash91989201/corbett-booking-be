@@ -107,6 +107,9 @@ func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
 		t.Fatalf("insert existing user: %v", err)
 	}
 	if err := MigrateDown(configured.DB); err != nil {
+		t.Fatalf("roll back documents migration: %v", err)
+	}
+	if err := MigrateDown(configured.DB); err != nil {
 		t.Fatalf("roll back bookings migration: %v", err)
 	}
 	if err := MigrateDown(configured.DB); err != nil {

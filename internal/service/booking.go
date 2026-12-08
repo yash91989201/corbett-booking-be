@@ -13,17 +13,20 @@ import (
 	"github.com/yash91989201/corbett-booking-be/internal/identitycrypto"
 	"github.com/yash91989201/corbett-booking-be/internal/model"
 	"github.com/yash91989201/corbett-booking-be/internal/repository"
+	"github.com/yash91989201/corbett-booking-be/internal/storage"
 )
 
 var ErrBookingPermission = errors.New("booking permission required")
 
 type BookingService struct {
-	bookings repository.BookingRepository
-	cipher   *identitycrypto.Cipher
+	bookings  repository.BookingRepository
+	cipher    *identitycrypto.Cipher
+	documents repository.BookingDocumentRepository
+	storage   storage.Storage
 }
 
 func NewBookingService(bookings repository.BookingRepository, cipher *identitycrypto.Cipher) *BookingService {
-	return &BookingService{bookings, cipher}
+	return &BookingService{bookings: bookings, cipher: cipher}
 }
 
 type CreateBookingInput struct {
@@ -335,15 +338,27 @@ func (s *BookingService) roster(bookingID string, inputs []PassengerInput, old [
 		}
 		p := model.BookingPassenger{ID: id, BookingID: bookingID, Position: i + 1, Name: strings.TrimSpace(in.Name), Gender: model.Gender(in.Gender), Age: in.Age, PaxCategory: model.PaxCategory(in.PaxCategory), TouristType: model.TouristType(in.TouristType), Nationality: in.Nationality, IDType: model.IDType(in.IDType)}
 		if in.IDValue != "" {
-			if s.cipher == nil {
-				return nil, identitycrypto.ErrInvalidKey
+			value := strings.TrimSpace(in.IDValue)
+			// Reuse the ciphertext when the client resends the same value, so an
+			// unrelated roster edit does not look like an identity change and
+			// detach document images.
+			if previous.IDType == p.IDType && previous.IDValueEncrypted != nil && previous.IDValueKeyID != nil && s.cipher != nil {
+				if old, err := s.cipher.Decrypt(bookingID, id, string(previous.IDType), *previous.IDValueEncrypted, *previous.IDValueKeyID); err == nil && old == value {
+					p.IDValueEncrypted = previous.IDValueEncrypted
+					p.IDValueKeyID = previous.IDValueKeyID
+				}
 			}
-			cipher, key, err := s.cipher.Encrypt(bookingID, id, in.IDType, strings.TrimSpace(in.IDValue))
-			if err != nil {
-				return nil, err
+			if p.IDValueEncrypted == nil {
+				if s.cipher == nil {
+					return nil, identitycrypto.ErrInvalidKey
+				}
+				cipher, key, err := s.cipher.Encrypt(bookingID, id, in.IDType, value)
+				if err != nil {
+					return nil, err
+				}
+				p.IDValueEncrypted = &cipher
+				p.IDValueKeyID = &key
 			}
-			p.IDValueEncrypted = &cipher
-			p.IDValueKeyID = &key
 		} else if previous.IDType == p.IDType {
 			p.IDValueEncrypted = previous.IDValueEncrypted
 			p.IDValueKeyID = previous.IDValueKeyID

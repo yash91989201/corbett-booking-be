@@ -896,6 +896,130 @@ paths:
         '404':
           $ref: '#/components/responses/BookingNotFound'
 
+  /api/v1/bookings/{id}/passengers/{passengerId}/documents/{side}:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+      - name: passengerId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: side
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [FRONT, BACK]
+    put:
+      tags: [Bookings]
+      operationId: putBookingPassengerDocument
+      summary: Attach or replace a passenger document image
+      description: Admin only; CREATED bookings only. Send raw JPEG or PNG bytes up to 8 MiB. Aadhaar documents are rejected. Requires X-CSRF-Token. A failed replacement leaves the previous image available.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Document attached or replaced.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          description: The image body could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '413':
+          description: The image exceeds 8 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: The body is not image/jpeg or image/png.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+    get:
+      tags: [Bookings]
+      operationId: getBookingPassengerDocument
+      summary: Read a private passenger document image
+      description: Admin or currently assigned agent. Streams the image after checking the current assignment; no reusable storage link is exposed.
+      responses:
+        '200':
+          description: Private image bytes.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+    delete:
+      tags: [Bookings]
+      operationId: deleteBookingPassengerDocument
+      summary: Detach a passenger document image
+      description: Admin only; CREATED bookings only. Requires X-CSRF-Token. The image becomes inaccessible immediately and is queued for retryable storage cleanup.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      responses:
+        '204':
+          description: Document detached.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+
 components:
   securitySchemes:
     cookieAuth:
@@ -916,7 +1040,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     BookingNotFound:
-      description: Booking or passenger not found, including a booking outside the agent's current assignment.
+      description: Booking, passenger, or document not found, including a booking outside the agent's current assignment.
       content:
         application/json:
           schema:
@@ -1230,7 +1354,7 @@ components:
           description: Passport or PAN value, or an optional masked last-four Aadhaar reference.
     PassengerSummary:
       type: object
-      required: [id, position, name, gender, age, pax_category, tourist_type, nationality, id_type]
+      required: [id, position, name, gender, age, pax_category, tourist_type, nationality, id_type, documents]
       properties:
         id:
           type: string
@@ -1254,6 +1378,17 @@ components:
         id_type:
           type: string
           enum: [AADHAAR, PASSPORT, PAN_CARD]
+        documents:
+          $ref: '#/components/schemas/PassengerDocuments'
+    PassengerDocuments:
+      type: object
+      required: [front, back]
+      description: Which private document sides are attached.
+      properties:
+        front:
+          type: boolean
+        back:
+          type: boolean
     CreateBookingRequest:
       type: object
       additionalProperties: false

@@ -87,18 +87,65 @@ type BookingDetails struct {
 }
 
 type BookingPassenger struct {
-	ID               string      `db:"id" json:"id"`
-	BookingID        string      `db:"booking_id" json:"-"`
-	Position         int         `db:"position" json:"position"`
-	Name             string      `db:"name" json:"name"`
-	Gender           Gender      `db:"gender" json:"gender"`
-	Age              int         `db:"age" json:"age"`
-	PaxCategory      PaxCategory `db:"pax_category" json:"pax_category"`
-	TouristType      TouristType `db:"tourist_type" json:"tourist_type"`
-	Nationality      string      `db:"nationality" json:"nationality"`
-	IDType           IDType      `db:"id_type" json:"id_type"`
-	IDValueEncrypted *string     `db:"id_value_encrypted" json:"-"`
-	IDValueKeyID     *string     `db:"id_value_key_id" json:"-"`
+	ID               string             `db:"id" json:"id"`
+	BookingID        string             `db:"booking_id" json:"-"`
+	Position         int                `db:"position" json:"position"`
+	Name             string             `db:"name" json:"name"`
+	Gender           Gender             `db:"gender" json:"gender"`
+	Age              int                `db:"age" json:"age"`
+	PaxCategory      PaxCategory        `db:"pax_category" json:"pax_category"`
+	TouristType      TouristType        `db:"tourist_type" json:"tourist_type"`
+	Nationality      string             `db:"nationality" json:"nationality"`
+	IDType           IDType             `db:"id_type" json:"id_type"`
+	IDValueEncrypted *string            `db:"id_value_encrypted" json:"-"`
+	IDValueKeyID     *string            `db:"id_value_key_id" json:"-"`
+	Documents        PassengerDocuments `db:"-" json:"documents"`
+}
+
+// PassengerDocuments reports which private document sides are attached.
+type PassengerDocuments struct {
+	Front bool `json:"front"`
+	Back  bool `json:"back"`
+}
+
+type DocumentSide string
+
+const (
+	DocumentSideFront DocumentSide = "FRONT"
+	DocumentSideBack  DocumentSide = "BACK"
+)
+
+func ParseDocumentSide(value string) (DocumentSide, bool) {
+	switch DocumentSide(value) {
+	case DocumentSideFront:
+		return DocumentSideFront, true
+	case DocumentSideBack:
+		return DocumentSideBack, true
+	}
+	return "", false
+}
+
+type DocumentState string
+
+const (
+	DocumentStateStaging  DocumentState = "STAGING"
+	DocumentStateAttached DocumentState = "ATTACHED"
+	DocumentStateDetached DocumentState = "DETACHED"
+)
+
+// BookingDocument is private passenger document metadata. ObjectKey is the
+// private storage key; it is never serialized.
+type BookingDocument struct {
+	ID          string        `db:"id" json:"-"`
+	PassengerID *string       `db:"passenger_id" json:"-"`
+	Side        DocumentSide  `db:"side" json:"-"`
+	ObjectKey   string        `db:"object_key" json:"-"`
+	MediaType   string        `db:"media_type" json:"-"`
+	Size        int64         `db:"size" json:"-"`
+	State       DocumentState `db:"state" json:"-"`
+	ExpiresAt   *time.Time    `db:"expires_at" json:"-"`
+	CreatedAt   time.Time     `db:"created_at" json:"-"`
+	UpdatedAt   time.Time     `db:"updated_at" json:"-"`
 }
 
 type BookingSettings struct {

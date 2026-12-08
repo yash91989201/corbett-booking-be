@@ -30,12 +30,13 @@ var testCSRFToken = strings.Repeat("c", 43)
 // apiEnvironment runs API requests through the same middleware the router
 // uses, against a fresh database.
 type apiEnvironment struct {
-	database *sqlx.DB
-	auth     *service.AuthService
-	users    *service.UserService
-	accounts *service.AccountService
-	routes   []api.Route
-	handler  http.Handler
+	database  *sqlx.DB
+	auth      *service.AuthService
+	users     *service.UserService
+	accounts  *service.AccountService
+	routes    []api.Route
+	handler   http.Handler
+	documents *testutil.MemoryStorage
 }
 
 func newAPIEnvironment(t *testing.T) *apiEnvironment {
@@ -52,11 +53,15 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 	if err != nil {
 		t.Fatal(err)
 	}
+	documents := testutil.NewMemoryStorage()
+	bookings := service.NewBookingService(repository.NewBookingRepository(database), cipher)
+	bookings.UseDocuments(repository.NewBookingDocumentRepository(database), documents)
 	environment := &apiEnvironment{
-		database: database,
-		auth:     auth,
-		users:    users,
-		accounts: accountService,
+		database:  database,
+		auth:      auth,
+		users:     users,
+		accounts:  accountService,
+		documents: documents,
 	}
 
 	clientIPs := middleware.NewClientIPResolver(nil)
@@ -65,7 +70,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		Auth:    api.NewAuthHandler(auth, users),
 		Account: api.NewAccountHandler(auth, users, accountService),
 		Staff:   api.NewStaffHandler(accountService),
-		Booking: api.NewBookingHandler(service.NewBookingService(repository.NewBookingRepository(database), cipher)),
+		Booking: api.NewBookingHandler(bookings),
 	}
 	routeMiddleware := api.Middleware{
 		RequireAuth:   middleware.RequireAuthAPI,

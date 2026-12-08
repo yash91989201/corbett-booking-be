@@ -10,7 +10,7 @@ Visit [goilerplate.com/docs](https://goilerplate.com/docs).
 
 Copy `.env.example` to `.env`. The generated example is the complete Env contract for this project's selected features.
 
-Brand identity lives in `internal/brand`. The framework, database and included modules live in generated Go source. Env contains only deployment coordinates, external IDs, operator switches, and secrets. Local development stores uploads under `uploads/`; set `STORAGE_DRIVER=s3` and the S3 settings for production. Email messages are logged; wire a delivery transport before production.
+Brand identity lives in `internal/brand`. The framework, database and included modules live in generated Go source. Env contains only deployment coordinates, external IDs, operator switches, and secrets. Local development stores uploads under `uploads/`; set `STORAGE_DRIVER=s3` and the S3 settings for production. Passenger document images stay private in either driver, are streamed only through authorized booking routes, and must never be served from a public bucket or web root. Email messages are logged; wire a delivery transport before production.
 
 Passenger passport and PAN values are encrypted with AES-256-GCM. `BOOKING_IDENTITY_KEY` is required and must be a base64-encoded 32-byte key, for example from `openssl rand -base64 32`, kept outside the database and secret store. `BOOKING_IDENTITY_KEY_ID` names the active key and is stored with each ciphertext. The server refuses to start without a valid key; losing it makes stored identity values unreadable.
 

@@ -243,11 +243,60 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 		}
 	}
 	if patch.Passengers != nil {
+		old := []model.BookingPassenger{}
+		if err := tx.Select(&old, `SELECT `+passengerColumns+`
+			FROM booking_passengers WHERE booking_id = $1 ORDER BY position`, id); err != nil {
+			return nil, nil, nil, err
+		}
+		refs := []struct {
+			ID          string  `db:"id"`
+			PassengerID *string `db:"passenger_id"`
+		}{}
+		if err := tx.Select(&refs, `
+			SELECT id, passenger_id FROM booking_documents
+			WHERE state = 'ATTACHED'
+				AND passenger_id IN (SELECT id FROM booking_passengers WHERE booking_id = $1)
+		`, id); err != nil {
+			return nil, nil, nil, err
+		}
+		if _, err := tx.Exec(`
+			UPDATE booking_documents
+			SET state = 'DETACHED', passenger_id = NULL, updated_at = $2
+			WHERE state = 'ATTACHED'
+				AND passenger_id IN (SELECT id FROM booking_passengers WHERE booking_id = $1)
+		`, id, current.UpdatedAt); err != nil {
+			return nil, nil, nil, err
+		}
 		if _, err := tx.Exec(`DELETE FROM booking_passengers WHERE booking_id = $1`, id); err != nil {
 			return nil, nil, nil, err
 		}
 		if err := insertPassengers(tx, *patch.Passengers); err != nil {
 			return nil, nil, nil, err
+		}
+		oldByID := make(map[string]model.BookingPassenger, len(old))
+		for _, passenger := range old {
+			oldByID[passenger.ID] = passenger
+		}
+		newByID := make(map[string]model.BookingPassenger, len(*patch.Passengers))
+		for _, passenger := range *patch.Passengers {
+			newByID[passenger.ID] = passenger
+		}
+		for _, ref := range refs {
+			if ref.PassengerID == nil {
+				continue
+			}
+			before, kept := oldByID[*ref.PassengerID]
+			after, present := newByID[*ref.PassengerID]
+			if !kept || !present || !samePassengerRowIdentity(before, after) {
+				continue
+			}
+			if _, err := tx.Exec(`
+				UPDATE booking_documents
+				SET state = 'ATTACHED', passenger_id = $2, updated_at = $3
+				WHERE id = $1 AND state = 'DETACHED'
+			`, ref.ID, after.ID, current.UpdatedAt); err != nil {
+				return nil, nil, nil, err
+			}
 		}
 	}
 
@@ -281,6 +330,14 @@ func (r *bookingRepository) Delete(id string) error {
 	}
 	if status != model.BookingStatusCreated {
 		return ErrBookingNotEditable
+	}
+	if _, err := tx.Exec(`
+		UPDATE booking_documents
+		SET state = 'DETACHED', passenger_id = NULL, updated_at = $2
+		WHERE state = 'ATTACHED'
+			AND passenger_id IN (SELECT id FROM booking_passengers WHERE booking_id = $1)
+	`, id, time.Now()); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM bookings WHERE id = $1`, id); err != nil {
 		return err
@@ -336,7 +393,38 @@ func readDetail(queryer detailReader, id string) (*model.Booking, *model.Booking
 		FROM booking_passengers WHERE booking_id = $1 ORDER BY position`, id); err != nil {
 		return nil, nil, nil, err
 	}
+	documents := []struct {
+		PassengerID string             `db:"passenger_id"`
+		Side        model.DocumentSide `db:"side"`
+	}{}
+	if err := queryer.Select(&documents, `
+		SELECT passenger_id, side FROM booking_documents
+		WHERE state = 'ATTACHED'
+			AND passenger_id IN (SELECT id FROM booking_passengers WHERE booking_id = $1)
+	`, id); err != nil {
+		return nil, nil, nil, err
+	}
+	for i := range passengers {
+		for _, document := range documents {
+			if document.PassengerID != passengers[i].ID {
+				continue
+			}
+			switch document.Side {
+			case model.DocumentSideFront:
+				passengers[i].Documents.Front = true
+			case model.DocumentSideBack:
+				passengers[i].Documents.Back = true
+			}
+		}
+	}
 	return booking, details, passengers, nil
+}
+
+func samePassengerRowIdentity(a, b model.BookingPassenger) bool {
+	return a.IDType == b.IDType &&
+		a.Nationality == b.Nationality &&
+		sameString(a.IDValueEncrypted, b.IDValueEncrypted) &&
+		sameString(a.IDValueKeyID, b.IDValueKeyID)
 }
 
 func insertPassengers(tx *sqlx.Tx, passengers []model.BookingPassenger) error {

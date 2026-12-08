@@ -64,5 +64,8 @@ func Routes(h Handlers, m Middleware) []Route {
 		{"DELETE /api/v1/bookings/{id}", m.RequireAuth(h.Booking.Delete)},
 		{"PUT /api/v1/bookings/{id}/feedback", m.RequireAuth(h.Booking.Feedback)},
 		{"GET /api/v1/bookings/{id}/passengers/{passengerId}/identity", m.RequireAuth(h.Booking.Identity)},
+		{"PUT /api/v1/bookings/{id}/passengers/{passengerId}/documents/{side}", m.RequireAuth(h.Booking.PutDocument)},
+		{"GET /api/v1/bookings/{id}/passengers/{passengerId}/documents/{side}", m.RequireAuth(h.Booking.GetDocument)},
+		{"DELETE /api/v1/bookings/{id}/passengers/{passengerId}/documents/{side}", m.RequireAuth(h.Booking.DeleteDocument)},
 	}
 }

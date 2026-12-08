@@ -19,6 +19,9 @@ type Storage interface {
 	// Save stores a file at the given path
 	Save(path string, file io.Reader) error
 
+	// Open reads a private file at the given path
+	Open(path string) (io.ReadCloser, error)
+
 	// Delete removes a file at the given path
 	Delete(path string) error
 
@@ -146,6 +149,20 @@ func (s *S3Storage) ensureBucket(ctx context.Context) error {
 	}
 
 	return fmt.Errorf("S3 storage not available after 30s: %w", lastErr)
+}
+
+// Open reads a private object from S3.
+func (s *S3Storage) Open(path string) (io.ReadCloser, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(path),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read from S3: %w", err)
+	}
+	return output.Body, nil
 }
 
 // Save stores a file in S3

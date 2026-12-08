@@ -31,6 +31,14 @@ func TestS3StorageUsesSelectedBucket(t *testing.T) {
 	if err := store.Save("users/avatar.png", strings.NewReader("image")); err != nil {
 		t.Fatalf("Save() error = %v", err)
 	}
+	opened, err := store.Open("users/avatar.png")
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	if _, err := io.Copy(io.Discard, opened); err != nil {
+		t.Fatalf("read opened object: %v", err)
+	}
+	_ = opened.Close()
 	if err := store.Delete("users/avatar.png"); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
@@ -43,7 +51,7 @@ func TestS3StorageUsesSelectedBucket(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, want := range []string{"HEAD /test-bucket", "PUT /test-bucket/users/avatar.png", "DELETE /test-bucket/users/avatar.png"} {
+	for _, want := range []string{"HEAD /test-bucket", "PUT /test-bucket/users/avatar.png", "GET /test-bucket/users/avatar.png", "DELETE /test-bucket/users/avatar.png"} {
 		if !containsRequest(requests, want) {
 			t.Fatalf("requests = %#v, missing %q", requests, want)
 		}

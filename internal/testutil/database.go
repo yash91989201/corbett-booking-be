@@ -1,7 +1,9 @@
 package testutil
 
 import (
+	"bytes"
 	"io"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -98,6 +100,16 @@ func (s *MemoryStorage) Save(path string, file io.Reader) error {
 	defer s.mu.Unlock()
 	s.files[path] = data
 	return nil
+}
+
+func (s *MemoryStorage) Open(path string) (io.ReadCloser, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, ok := s.files[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
 func (s *MemoryStorage) Delete(path string) error {

@@ -44,6 +44,19 @@ func (s *LocalStorage) Save(path string, file io.Reader) error {
 	return nil
 }
 
+// Open reads a stored file. Local storage keeps every key under root.
+func (s *LocalStorage) Open(path string) (io.ReadCloser, error) {
+	target, err := s.path(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.Open(target)
+	if err != nil {
+		return nil, fmt.Errorf("open local storage file: %w", err)
+	}
+	return file, nil
+}
+
 func (s *LocalStorage) Delete(path string) error {
 	target, err := s.path(path)
 	if err != nil {

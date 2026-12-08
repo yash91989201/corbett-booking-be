@@ -158,6 +158,7 @@ var serviceErrors = []serviceError{
 	{err: service.ErrInvalidWhatsAppNumber, field: "whatsapp_number", message: "Enter a WhatsApp number with the country code."},
 	{err: service.ErrBookingPermission, status: http.StatusForbidden, code: "forbidden", message: "Your role cannot access this booking."},
 	{err: repository.ErrBookingNotFound, status: http.StatusNotFound, code: "not_found", message: "The booking was not found."},
+	{err: repository.ErrDocumentNotFound, status: http.StatusNotFound, code: "not_found", message: "The document was not found."},
 	{err: repository.ErrBookingNotEditable, status: http.StatusConflict, code: "booking_started", message: "The booking can no longer be changed."},
 	{err: repository.ErrBookingRevisionStale, status: http.StatusConflict, code: "stale_revision", message: "The booking has changed. Reload it before saving."},
 	{err: repository.ErrBookingAgentNotFound, field: "agent_id", message: "Choose an existing agent."},

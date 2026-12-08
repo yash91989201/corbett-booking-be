@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,15 @@ func TestLocalStorageRoundTrip(t *testing.T) {
 	if storage.URL("public/avatars/avatar.txt") != "/uploads/public/avatars/avatar.txt" {
 		t.Fatalf("URL() = %q", storage.URL("public/avatars/avatar.txt"))
 	}
+	opened, err := storage.Open("public/avatars/avatar.txt")
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	openedData, err := io.ReadAll(opened)
+	_ = opened.Close()
+	if err != nil || string(openedData) != "hello" {
+		t.Fatalf("Open() data = %q, %v", openedData, err)
+	}
 	if err := storage.Delete("public/avatars/avatar.txt"); err != nil {
 		t.Fatalf("Delete() error = %v", err)
 	}
@@ -40,5 +50,8 @@ func TestLocalStorageRejectsEscapingPaths(t *testing.T) {
 	}
 	if err := storage.Save("../escape.txt", strings.NewReader("no")); err == nil {
 		t.Fatal("Save() accepted an escaping path")
+	}
+	if _, err := storage.Open("../escape.txt"); err == nil {
+		t.Fatal("Open() accepted an escaping path")
 	}
 }
