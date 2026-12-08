@@ -29,7 +29,6 @@
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
-				<Sidebar.GroupLabel>Navigation</Sidebar.GroupLabel>
 				<Sidebar.Menu>
 					<SidebarNavigation />
 				</Sidebar.Menu>
