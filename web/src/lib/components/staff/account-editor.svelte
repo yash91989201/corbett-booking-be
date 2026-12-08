@@ -6,7 +6,6 @@
 	import { applyApiError, clearApiErrors, focusFirstInvalid } from '#lib/form-errors.js';
 	import { notifySuccess } from '#lib/notify.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import type { StaffAccount, StaffAccountAnswer } from '#lib/types.js';
 
@@ -133,12 +132,12 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title>{account.name}</Card.Title>
-		<Card.Description>{account.email}</Card.Description>
-	</Card.Header>
-	<Card.Content class="grid gap-8 lg:grid-cols-2">
+<div class="space-y-6 border-t pt-6">
+	<div>
+		<h2 class="text-lg font-medium">{account.name}</h2>
+		<p class="text-sm text-muted-foreground">{account.email}</p>
+	</div>
+	<div class="grid gap-8 lg:grid-cols-2">
 		<profileForm.Subscribe selector={(state) => state.isSubmitting}>
 			{#snippet children(submitting)}
 				<form
@@ -307,5 +306,5 @@
 				Delete account
 			</Button>
 		</div>
-	</Card.Content>
-</Card.Root>
+	</div>
+</div>

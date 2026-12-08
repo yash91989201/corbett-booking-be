@@ -1,26 +1,34 @@
 <script lang="ts">
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import {
+		createPaginatedRowModel,
 		createTable,
 		FlexRender,
 		renderComponent,
+		rowPaginationFeature,
 		tableFeatures,
 		type ColumnDef
 	} from '@tanstack/svelte-table';
-	import { createAppForm } from '#lib/components/ui/form/index.js';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import UsersIcon from '@lucide/svelte/icons/users';
 	import { api, ApiError } from '#lib/api.js';
-	import { applyApiError, clearApiErrors, focusFirstInvalid } from '#lib/form-errors.js';
 	import { notifyError, notifyFailure, notifySuccess } from '#lib/notify.js';
 	import { staffQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Pagination from '#lib/components/ui/pagination/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import type { List, StaffAccount, StaffAccountAnswer } from '#lib/types.js';
+	import type { List, StaffAccount } from '#lib/types.js';
+	import AccountCreateDialog from './account-create-dialog.svelte';
 	import AccountEditor from './account-editor.svelte';
 	import AccountRowActions from './account-row-actions.svelte';
 	import PasswordBadge from './password-badge.svelte';
+	import SelectionCheckbox from './selection-checkbox.svelte';
 
 	let { targetRole }: { targetRole: 'admin' | 'agent' } = $props();
 
@@ -51,10 +59,62 @@
 
 	const accounts = $derived(list.data?.items ?? []);
 	let selectedId = $state<string | null>(null);
-	let creating = false;
-	const selected = $derived(accounts.find((account) => account.id === selectedId) ?? null);
+	let selectedIds = $state<string[]>([]);
+	let deleteTargets = $state<StaffAccount[]>([]);
+	let deleteOpen = $state(false);
 
-	const features = tableFeatures({});
+	const selected = $derived(accounts.find((account) => account.id === selectedId) ?? null);
+	const selectedAccounts = $derived(
+		accounts.filter((account) => selectedIds.includes(account.id))
+	);
+	const allSelected = $derived(
+		accounts.length > 0 && selectedAccounts.length === accounts.length
+	);
+	const someSelected = $derived(selectedAccounts.length > 0 && !allSelected);
+
+	const deleteAccounts = createMutation(() => ({
+		mutationFn: async (targets: StaffAccount[]) => {
+			const results = await Promise.allSettled(
+				targets.map((account) =>
+					api.delete(`${base}/${encodeURIComponent(account.id)}`)
+				)
+			);
+			return {
+				targets,
+				failed: targets.filter((_, index) => results[index]?.status === 'rejected')
+			};
+		},
+		onSuccess: async ({ targets, failed }) => {
+			const failedIds = new Set(failed.map((account) => account.id));
+			const deletedIds = new Set(
+				targets.filter((account) => !failedIds.has(account.id)).map((account) => account.id)
+			);
+			selectedIds = selectedIds.filter((id) => !deletedIds.has(id));
+			if (selectedId && deletedIds.has(selectedId)) {
+				selectedId = null;
+			}
+			await queryClient.invalidateQueries({ queryKey });
+			if (failed.length > 0) {
+				notifyError(
+					'Some accounts were not deleted',
+					`${failed.length} of ${targets.length} could not be deleted. Try again.`
+				);
+				return;
+			}
+			notifySuccess(
+				targets.length === 1 ? 'Account deleted' : 'Accounts deleted',
+				targets.length === 1
+					? 'The account and its sessions are gone.'
+					: `${targets.length} accounts and their sessions are gone.`
+			);
+		},
+		onError: (cause) => report(cause, 'Accounts could not be deleted')
+	}));
+
+	const features = tableFeatures({
+		rowPaginationFeature,
+		paginatedRowModel: createPaginatedRowModel()
+	});
 	const columns = $derived.by<ColumnDef<typeof features, StaffAccount>[]>(() => {
 		const items: ColumnDef<typeof features, StaffAccount>[] = [
 			{ accessorKey: 'name', header: 'Name' },
@@ -79,7 +139,7 @@
 				cell: (info) =>
 					renderComponent(AccountRowActions, {
 						account: info.row.original,
-						disabled: deleteAccount.isPending,
+						disabled: deleteAccounts.isPending,
 						onEdit: (account) => {
 							selectedId = account.id;
 						},
@@ -100,60 +160,48 @@
 		}
 	});
 
-	const createOrder = ['name', 'email', 'password', 'whatsapp_number'] as const;
-	const accountForm = createAppForm(() => ({
-		defaultValues: { name: '', email: '', password: '', whatsapp_number: '' },
-		onSubmit: async ({ value }) => {
-			try {
-				const answer = await api.post<StaffAccountAnswer>(base, { body: value });
-				notifySuccess('Account created', 'The temporary password expires in 24 hours.');
-				accountForm.reset();
-				selectedId = answer.account.id;
-				await queryClient.invalidateQueries({ queryKey });
-			} catch (cause) {
-				await applyApiError(accountForm, cause, createOrder, 'Account could not be created', 'create-form');
-				throw cause;
-			}
-		}
-	}));
+	const pagination = $derived(table.atoms.pagination.get());
+	const total = $derived(table.getRowCount());
+	const pageStart = $derived(
+		total === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1
+	);
+	const pageEnd = $derived(
+		Math.min((pagination.pageIndex + 1) * pagination.pageSize, total)
+	);
 
-	const deleteAccount = createMutation(() => ({
-		mutationFn: (account: StaffAccount) =>
-			api.delete(`${base}/${encodeURIComponent(account.id)}`),
-		onSuccess: async (_data, account) => {
-			notifySuccess('Account deleted', 'The account and its sessions are gone.');
-			if (selectedId === account.id) {
-				selectedId = null;
-			}
-			await queryClient.invalidateQueries({ queryKey });
-		},
-		onError: (cause) => report(cause, 'Account could not be deleted')
-	}));
+	function toggleSelected(id: string, checked: boolean) {
+		selectedIds = checked
+			? [...selectedIds, id]
+			: selectedIds.filter((selectedIdValue) => selectedIdValue !== id);
+	}
 
-	async function submitCreate(event: SubmitEvent) {
-		event.preventDefault();
-		if (creating) {
-			return;
-		}
-		creating = true;
-		clearApiErrors(accountForm, createOrder);
-		try {
-			await accountForm.handleSubmit();
-		} catch {
-			// The error is displayed beside its field or on the form.
-		}
-		await focusFirstInvalid(accountForm, createOrder, 'create-form');
-		creating = false;
+	function toggleAll(checked: boolean) {
+		selectedIds = checked ? accounts.map((account) => account.id) : [];
+	}
+
+	function clearSelection() {
+		selectedIds = [];
 	}
 
 	function askDelete(account: StaffAccount) {
-		if (deleteAccount.isPending) {
+		askDeleteMany([account]);
+	}
+
+	function askDeleteMany(targets: StaffAccount[]) {
+		if (deleteAccounts.isPending || targets.length === 0) {
 			return;
 		}
-		if (!confirm(`Permanently delete ${account.name} (${account.email})?`)) {
+		deleteTargets = targets;
+		deleteOpen = true;
+	}
+
+	function confirmDelete() {
+		if (deleteTargets.length === 0) {
 			return;
 		}
-		deleteAccount.mutate(account);
+		const targets = deleteTargets;
+		deleteOpen = false;
+		deleteAccounts.mutate(targets);
 	}
 
 	function report(cause: unknown, fallback: string) {
@@ -176,122 +224,29 @@
 	}
 </script>
 
-<div class="space-y-6">
-	<div>
-		<h1 class="text-3xl font-bold tracking-tight">{label}</h1>
-		<p class="mt-2 text-muted-foreground">
-			Create and manage {label.toLowerCase()}. Temporary passwords expire after 24 hours.
-		</p>
-	</div>
+<Card.Root>
+	<Card.Content class="space-y-6">
+		<div class="flex flex-wrap items-start justify-between gap-4">
+			<div class="min-w-0 flex-1">
+				<h1 class="text-3xl font-bold tracking-tight">{label}</h1>
+				<p class="mt-2 text-muted-foreground">
+					Create and manage {label.toLowerCase()}. Temporary passwords expire after 24 hours.
+				</p>
+			</div>
+			<div class="shrink-0">
+				<AccountCreateDialog {base} {targetRole} {queryKey} />
+			</div>
+		</div>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title>New {single}</Card.Title>
-			<Card.Description>The new account must choose a permanent password at sign-in.</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<accountForm.Subscribe selector={(state) => state.isSubmitting}>
-				{#snippet children(submitting)}
-					<form
-						id="create-form"
-						class="grid gap-4 sm:grid-cols-2"
-						novalidate
-						onsubmit={submitCreate}
-						aria-busy={submitting || undefined}
-						inert={submitting}
-					>
-						<accountForm.AppField
-							name="name"
-							validators={{
-								onSubmit: ({ value }) => (value.trim() ? undefined : 'Name is required.')
-							}}
-						>
-							{#snippet children(field)}
-								<field.Input
-									id="create-name"
-									label="Name"
-									autocomplete="off"
-									required
-								/>
-							{/snippet}
-						</accountForm.AppField>
-						<accountForm.AppField
-							name="email"
-							validators={{
-								onSubmit: ({ value }) => (value.trim() ? undefined : 'Email is required.')
-							}}
-						>
-							{#snippet children(field)}
-								<field.Input
-									id="create-email"
-									label="Email"
-									type="email"
-									autocomplete="off"
-									required
-								/>
-							{/snippet}
-						</accountForm.AppField>
-						<accountForm.AppField
-							name="password"
-							validators={{
-								onSubmit: ({ value }) =>
-									value ? undefined : 'Temporary password is required.'
-							}}
-						>
-							{#snippet children(field)}
-								<field.Input
-									id="create-password"
-									label="Temporary password"
-									type="password"
-									autocomplete="new-password"
-									required
-								/>
-							{/snippet}
-						</accountForm.AppField>
-						{#if targetRole === 'agent'}
-							<accountForm.AppField
-								name="whatsapp_number"
-								validators={{
-									onSubmit: ({ value }) =>
-										value.trim() ? undefined : 'WhatsApp number is required.'
-								}}
-							>
-								{#snippet children(field)}
-									<field.Input
-										id="create-whatsapp"
-										label="WhatsApp number"
-										placeholder="+919876543210"
-										required
-									/>
-								{/snippet}
-							</accountForm.AppField>
-						{/if}
-						<accountForm.Subscribe selector={(state) => state.errorMap.onServer}>
-							{#snippet children(error)}
-								{#if error}
-									<div class="sm:col-span-2">
-										<Field.Error id="create-form-error" tabindex={-1}>{String(error)}</Field.Error>
-									</div>
-								{/if}
-							{/snippet}
-						</accountForm.Subscribe>
-						<div class="sm:col-span-2">
-							<Button type="submit" disabled={submitting}>
-								{submitting ? 'Creating…' : 'Create account'}
-							</Button>
-						</div>
-					</form>
-				{/snippet}
-			</accountForm.Subscribe>
-		</Card.Content>
-	</Card.Root>
-
-	<Card.Root>
-		<Card.Header>
-			<Card.Title>{label}</Card.Title>
-			<Card.Description>All {label.toLowerCase()} are shared across managers.</Card.Description>
-		</Card.Header>
-		<Card.Content>
+		<div>
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<p class="text-sm text-muted-foreground">
+					All {label.toLowerCase()} are shared across managers.
+				</p>
+				{#if list.data}
+					<span class="text-sm text-muted-foreground">{accounts.length} total</span>
+				{/if}
+			</div>
 			{#if list.isLoading}
 				<p class="text-sm text-muted-foreground">Loading…</p>
 			{:else if list.isError && !list.data}
@@ -323,13 +278,61 @@
 					</div>
 				{/if}
 				{#if accounts.length === 0}
-					<p class="text-sm text-muted-foreground">No {label.toLowerCase()} yet.</p>
+					<Empty.Root class="border">
+						<Empty.Header>
+							<Empty.Media variant="icon">
+								<UsersIcon />
+							</Empty.Media>
+							<Empty.Title>No {label.toLowerCase()} yet</Empty.Title>
+							<Empty.Description>
+								Create the first {single} to get started. Temporary passwords expire after 24
+								hours.
+							</Empty.Description>
+						</Empty.Header>
+					</Empty.Root>
 				{:else}
-					<div class="overflow-x-auto rounded-lg border">
+					{#if selectedAccounts.length > 0}
+						<div
+							class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2"
+						>
+							<p class="text-sm font-medium">{selectedAccounts.length} selected</p>
+							<div class="flex items-center gap-2">
+								<Button variant="ghost" size="sm" onclick={clearSelection}>Clear</Button>
+								<DropdownMenu.Root>
+									<DropdownMenu.Trigger>
+										{#snippet child({ props })}
+											<Button {...props} variant="outline" size="sm">
+												Bulk actions
+											</Button>
+										{/snippet}
+									</DropdownMenu.Trigger>
+									<DropdownMenu.Content align="end" class="w-48">
+										<DropdownMenu.Item
+											variant="destructive"
+											onSelect={() => askDeleteMany(selectedAccounts)}
+										>
+											<Trash2Icon />
+											Delete selected
+										</DropdownMenu.Item>
+									</DropdownMenu.Content>
+								</DropdownMenu.Root>
+							</div>
+						</div>
+					{/if}
+
+					<div class="overflow-hidden rounded-lg border">
 						<Table.Root>
 							<Table.Header>
-								{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
-									<Table.Row>
+								<Table.Row>
+									<Table.Head class="w-10">
+										<SelectionCheckbox
+											checked={allSelected}
+											indeterminate={someSelected}
+											label={`Select all ${label.toLowerCase()}`}
+											onchange={toggleAll}
+										/>
+									</Table.Head>
+									{#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
 										{#each headerGroup.headers as header (header.id)}
 											{#if !header.isPlaceholder}
 												<Table.Head
@@ -339,12 +342,23 @@
 												</Table.Head>
 											{/if}
 										{/each}
-									</Table.Row>
-								{/each}
+									{/each}
+								</Table.Row>
 							</Table.Header>
 							<Table.Body>
 								{#each table.getRowModel().rows as row (row.id)}
-									<Table.Row>
+									<Table.Row
+										data-state={selectedIds.includes(row.original.id)
+											? 'selected'
+											: undefined}
+									>
+										<Table.Cell>
+											<SelectionCheckbox
+												checked={selectedIds.includes(row.original.id)}
+												label={`Select ${row.original.name}`}
+												onchange={(checked) => toggleSelected(row.original.id, checked)}
+											/>
+										</Table.Cell>
 										{#each row.getAllCells() as cell (cell.id)}
 											<Table.Cell
 												class={cell.column.id === 'actions' ? 'text-right' : undefined}
@@ -357,21 +371,111 @@
 							</Table.Body>
 						</Table.Root>
 					</div>
+
+					<div
+						class="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between"
+					>
+						<p class="text-sm text-muted-foreground">
+							Showing {pageStart}–{pageEnd} of {total}
+						</p>
+						<div class="flex flex-wrap items-center gap-3">
+							<div class="flex items-center gap-2">
+								<span class="text-sm text-muted-foreground">Rows per page</span>
+								<Select.Root
+									type="single"
+									value={String(pagination.pageSize)}
+									onValueChange={(value) => value && table.setPageSize(Number(value))}
+								>
+									<Select.Trigger size="sm" aria-label="Rows per page">
+										{pagination.pageSize}
+									</Select.Trigger>
+									<Select.Content>
+										{#each [5, 10, 20, 50] as size (size)}
+											<Select.Item value={String(size)} label={`${size} per page`}>
+												{size}
+											</Select.Item>
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</div>
+							<Pagination.Root
+								count={total}
+								perPage={pagination.pageSize}
+								page={pagination.pageIndex + 1}
+								onPageChange={(page) => table.setPageIndex(page - 1)}
+								class="mx-0 w-auto"
+							>
+								{#snippet children({ pages, currentPage })}
+									<Pagination.Content>
+										<Pagination.Item>
+											<Pagination.Previous />
+										</Pagination.Item>
+										{#each pages as item (item.key)}
+											<Pagination.Item>
+												{#if item.type === 'page'}
+													<Pagination.Link
+														page={item}
+														isActive={item.value === currentPage}
+													>
+														{item.value}
+													</Pagination.Link>
+												{:else}
+													<Pagination.Ellipsis />
+												{/if}
+											</Pagination.Item>
+										{/each}
+										<Pagination.Item>
+											<Pagination.Next />
+										</Pagination.Item>
+									</Pagination.Content>
+								{/snippet}
+							</Pagination.Root>
+						</div>
+					</div>
 				{/if}
 			{/if}
-		</Card.Content>
-	</Card.Root>
+		</div>
 
-	{#if selected}
-		{#key selected.id}
-			<AccountEditor
-				account={selected}
-				{base}
-				{targetRole}
-				{queryKey}
-				deleting={deleteAccount.isPending}
-				onDelete={askDelete}
-			/>
-		{/key}
-	{/if}
-</div>
+		{#if selected}
+			{#key selected.id}
+				<AccountEditor
+					account={selected}
+					{base}
+					{targetRole}
+					{queryKey}
+					deleting={deleteAccounts.isPending}
+					onDelete={askDelete}
+				/>
+			{/key}
+		{/if}
+	</Card.Content>
+</Card.Root>
+
+<AlertDialog.Root bind:open={deleteOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{deleteTargets.length === 1
+					? `Delete ${deleteTargets[0]?.name}?`
+					: `Delete ${deleteTargets.length} accounts?`}
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				{#if deleteTargets.length === 1}
+					{deleteTargets[0]?.email} and all its sessions will be removed. This cannot be undone.
+				{:else}
+					The selected accounts and all their sessions will be removed. This cannot be undone.
+				{/if}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action
+				variant="destructive"
+				onclick={confirmDelete}
+				disabled={deleteAccounts.isPending}
+			>
+				{deleteAccounts.isPending ? 'Deleting…' : 'Delete'}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
