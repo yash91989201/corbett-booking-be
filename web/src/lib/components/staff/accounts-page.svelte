@@ -18,6 +18,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Pagination from '#lib/components/ui/pagination/index.js';
@@ -184,6 +185,8 @@
 	}
 
 	function askDelete(account: StaffAccount) {
+		// Close the editor so the confirmation is not left under its modal.
+		selectedId = null;
 		askDeleteMany([account]);
 	}
 
@@ -438,14 +441,30 @@
 
 		{#if selected}
 			{#key selected.id}
-				<AccountEditor
-					account={selected}
-					{base}
-					{targetRole}
-					{queryKey}
-					deleting={deleteAccounts.isPending}
-					onDelete={askDelete}
-				/>
+				<Dialog.Root
+					open
+					onOpenChange={(open) => {
+						if (!open) selectedId = null;
+					}}
+				>
+					<Dialog.Content class="max-h-[90vh] gap-5 overflow-y-auto p-5 sm:max-w-lg sm:p-6 lg:max-w-2xl">
+						<Dialog.Header class="border-b pb-4">
+							<Dialog.Title>Edit {single}</Dialog.Title>
+							<Dialog.Description class="flex flex-wrap items-center gap-2">
+								<span>{selected.name} · {selected.email}</span>
+								<PasswordBadge temporary={selected.must_change_password} />
+							</Dialog.Description>
+						</Dialog.Header>
+						<AccountEditor
+							account={selected}
+							{base}
+							{targetRole}
+							{queryKey}
+							deleting={deleteAccounts.isPending}
+							onDelete={askDelete}
+						/>
+					</Dialog.Content>
+				</Dialog.Root>
 			{/key}
 		{/if}
 	</Card.Content>
