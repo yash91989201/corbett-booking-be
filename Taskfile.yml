@@ -70,6 +70,14 @@ tasks:
       - pnpm --dir web build
       - go build -o bin/server ./cmd/server
 
+  rotate-superadmin:
+    desc: Rotate the super admin email and password; prompts for the password on stdin
+    interactive: true
+    requires:
+      vars: [EMAIL]
+    cmds:
+      - go run ./cmd/server superadmin --email '{{.EMAIL}}' --rotate
+
   check:
     desc: Check the SvelteKit app with svelte-check
     deps: [web:install]
