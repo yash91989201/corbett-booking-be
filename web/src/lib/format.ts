@@ -18,3 +18,42 @@ export function formatDayTime(value: string): string {
 export function formatLongDay(value: string): string {
 	return longDay.format(new Date(value));
 }
+
+// Booking times are entered and shown in Asia/Kolkata, which has a fixed
+// offset. The API still receives an offset-bearing RFC 3339 timestamp.
+const indiaDayTime = new Intl.DateTimeFormat('en-IN', {
+	timeZone: 'Asia/Kolkata',
+	month: 'short',
+	day: 'numeric',
+	year: 'numeric',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23'
+});
+const indiaInput = new Intl.DateTimeFormat('en-CA', {
+	timeZone: 'Asia/Kolkata',
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23'
+});
+
+// formatIndiaDayTime answers "Jan 2, 2026, 15:04 IST".
+export function formatIndiaDayTime(value: string): string {
+	return `${indiaDayTime.format(new Date(value))} IST`;
+}
+
+// indiaDateTimeInput answers the value of a datetime-local input.
+export function indiaDateTimeInput(value: string): string {
+	const parts = indiaInput.formatToParts(new Date(value));
+	const part = (type: Intl.DateTimeFormatPartTypes) =>
+		parts.find((candidate) => candidate.type === type)?.value ?? '';
+	return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+}
+
+// toIndiaTimestamp turns a datetime-local value into the API timestamp.
+export function toIndiaTimestamp(value: string): string {
+	return value ? `${value}:00+05:30` : '';
+}

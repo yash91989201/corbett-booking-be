@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TicketIcon from '@lucide/svelte/icons/ticket';
 	import { page } from '$app/state';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import UserIcon from '@lucide/svelte/icons/user';
@@ -12,9 +13,15 @@
 			case 'super_admin':
 				return [{ href: '/platform', label: 'Admins', Icon: ShieldIcon }];
 			case 'admin':
-				return [{ href: '/console', label: 'Agents', Icon: UsersIcon }];
+				return [
+					{ href: '/console', label: 'Agents', Icon: UsersIcon },
+					{ href: '/console/bookings', label: 'Bookings', Icon: TicketIcon }
+				];
 			case 'agent':
-				return [{ href: '/dashboard', label: 'My account', Icon: UserIcon }];
+				return [
+					{ href: '/dashboard', label: 'My account', Icon: UserIcon },
+					{ href: '/dashboard/bookings', label: 'Bookings', Icon: TicketIcon }
+				];
 			default:
 				return [];
 		}

@@ -3,7 +3,7 @@
 // token from GET /api/v1/csrf.
 import type { CSRFToken } from './types.js';
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 interface ErrorEnvelope {
 	error?: { code?: string; message?: string; fields?: Record<string, string> };
@@ -14,6 +14,12 @@ export interface RequestOptions {
 	body?: unknown;
 	// Sent as multipart/form-data, for file uploads.
 	form?: FormData;
+	// Sent as raw bytes with the given content type, for image uploads.
+	raw?: BodyInit;
+	contentType?: string;
+	// The answer is read as a Blob instead of JSON, for private files.
+	blob?: boolean;
+	accept?: string;
 	query?: Record<string, string | number | boolean | undefined>;
 	signal?: AbortSignal;
 	// The fetch a SvelteKit load function receives. Defaults to window.fetch.
@@ -54,6 +60,13 @@ export async function request<T>(method: Method, path: string, options: RequestO
 	if (response.status === 204) {
 		return undefined as T;
 	}
+	if (options.blob) {
+		if (!response.ok) {
+			const failure: unknown = await response.json().catch(() => null);
+			throw toApiError(response.status, failure);
+		}
+		return (await response.blob()) as T;
+	}
 	const body: unknown = await response.json().catch(() => null);
 	if (!response.ok) {
 		throw toApiError(response.status, body);
@@ -75,9 +88,12 @@ async function send(method: Method, path: string, options: RequestOptions): Prom
 }
 
 async function fetchOnce(method: Method, path: string, options: RequestOptions, token?: string): Promise<Response> {
-	const headers = new Headers({ Accept: 'application/json' });
+	const headers = new Headers({ Accept: options.accept ?? 'application/json' });
 	let body: BodyInit | undefined;
-	if (options.form) {
+	if (options.raw !== undefined) {
+		headers.set('Content-Type', options.contentType ?? 'application/octet-stream');
+		body = options.raw;
+	} else if (options.form) {
 		body = options.form;
 	} else if (options.body !== undefined) {
 		headers.set('Content-Type', 'application/json');
@@ -122,8 +138,12 @@ function toApiError(status: number, body: unknown): ApiError {
 }
 
 export const api = {
-	get: <T>(path: string, options?: Omit<RequestOptions, 'body' | 'form'>) => request<T>('GET', path, options),
+	get: <T>(path: string, options?: Omit<RequestOptions, 'body' | 'form' | 'raw'>) =>
+		request<T>('GET', path, options),
+	getBlob: (path: string, options?: Omit<RequestOptions, 'body' | 'form' | 'raw'>) =>
+		request<Blob>('GET', path, { ...options, blob: true }),
 	post: <T>(path: string, options?: RequestOptions) => request<T>('POST', path, options),
+	put: <T>(path: string, options?: RequestOptions) => request<T>('PUT', path, options),
 	patch: <T>(path: string, options?: RequestOptions) => request<T>('PATCH', path, options),
 	delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, options)
 };

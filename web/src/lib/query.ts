@@ -18,3 +18,13 @@ export const queryClient = new QueryClient({
 export function staffQueryKey(role: 'admin' | 'agent', accountId: string) {
 	return ['staff', role, accountId] as const;
 }
+
+// Booking data is scoped by role and account, so a new sign-in never reads
+// the previous account's list or detail.
+export function bookingsQueryKey(role: 'admin' | 'agent', accountId: string) {
+	return ['bookings', role, accountId] as const;
+}
+
+export function bookingQueryKey(role: 'admin' | 'agent', accountId: string, id: string) {
+	return ['booking', role, accountId, id] as const;
+}
