@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import {
 		createPaginatedRowModel,
@@ -18,7 +19,6 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Pagination from '#lib/components/ui/pagination/index.js';
@@ -26,7 +26,6 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import type { List, StaffAccount } from '#lib/types.js';
 	import AccountCreateDialog from './account-create-dialog.svelte';
-	import AccountEditor from './account-editor.svelte';
 	import AccountRowActions from './account-row-actions.svelte';
 	import PasswordBadge from './password-badge.svelte';
 	import SelectionCheckbox from './selection-checkbox.svelte';
@@ -34,6 +33,7 @@
 	let { targetRole }: { targetRole: 'admin' | 'agent' } = $props();
 
 	const base = $derived(targetRole === 'admin' ? '/api/v1/admins' : '/api/v1/agents');
+	const editBase = $derived(targetRole === 'admin' ? '/platform/admins' : '/console/agents');
 	const label = $derived(targetRole === 'admin' ? 'Admins' : 'Agents');
 	const single = $derived(targetRole === 'admin' ? 'admin' : 'agent');
 
@@ -59,12 +59,10 @@
 	});
 
 	const accounts = $derived(list.data?.items ?? []);
-	let selectedId = $state<string | null>(null);
 	let selectedIds = $state<string[]>([]);
 	let deleteTargets = $state<StaffAccount[]>([]);
 	let deleteOpen = $state(false);
 
-	const selected = $derived(accounts.find((account) => account.id === selectedId) ?? null);
 	const selectedAccounts = $derived(
 		accounts.filter((account) => selectedIds.includes(account.id))
 	);
@@ -91,9 +89,6 @@
 				targets.filter((account) => !failedIds.has(account.id)).map((account) => account.id)
 			);
 			selectedIds = selectedIds.filter((id) => !deletedIds.has(id));
-			if (selectedId && deletedIds.has(selectedId)) {
-				selectedId = null;
-			}
 			await queryClient.invalidateQueries({ queryKey });
 			if (failed.length > 0) {
 				notifyError(
@@ -141,9 +136,8 @@
 					renderComponent(AccountRowActions, {
 						account: info.row.original,
 						disabled: deleteAccounts.isPending,
-						onEdit: (account) => {
-							selectedId = account.id;
-						},
+						onEdit: (account) =>
+							goto(`${editBase}/${encodeURIComponent(account.id)}/edit`),
 						onDelete: askDelete
 					})
 			}
@@ -185,8 +179,6 @@
 	}
 
 	function askDelete(account: StaffAccount) {
-		// Close the editor so the confirmation is not left under its modal.
-		selectedId = null;
 		askDeleteMany([account]);
 	}
 
@@ -439,34 +431,6 @@
 			{/if}
 		</div>
 
-		{#if selected}
-			{#key selected.id}
-				<Dialog.Root
-					open
-					onOpenChange={(open) => {
-						if (!open) selectedId = null;
-					}}
-				>
-					<Dialog.Content class="max-h-[90vh] gap-5 overflow-y-auto p-5 sm:max-w-lg sm:p-6 lg:max-w-2xl">
-						<Dialog.Header class="border-b pb-4">
-							<Dialog.Title>Edit {single}</Dialog.Title>
-							<Dialog.Description class="flex flex-wrap items-center gap-2">
-								<span>{selected.name} · {selected.email}</span>
-								<PasswordBadge temporary={selected.must_change_password} />
-							</Dialog.Description>
-						</Dialog.Header>
-						<AccountEditor
-							account={selected}
-							{base}
-							{targetRole}
-							{queryKey}
-							deleting={deleteAccounts.isPending}
-							onDelete={askDelete}
-						/>
-					</Dialog.Content>
-				</Dialog.Root>
-			{/key}
-		{/if}
 	</Card.Content>
 </Card.Root>
 

@@ -21,6 +21,7 @@
 		base,
 		targetRole,
 		queryKey,
+		detailQueryKey,
 		deleting,
 		onDelete
 	}: {
@@ -28,11 +29,18 @@
 		base: string;
 		targetRole: 'admin' | 'agent';
 		queryKey: readonly unknown[];
+		detailQueryKey?: readonly unknown[];
 		deleting: boolean;
 		onDelete: (account: StaffAccount) => void;
 	} = $props();
 
 	const queryClient = useQueryClient();
+	const invalidate = () =>
+		Promise.all(
+			[queryKey, detailQueryKey]
+				.filter((key): key is readonly unknown[] => key !== undefined)
+				.map((key) => queryClient.invalidateQueries({ queryKey: key }))
+		);
 	const profileOrder = ['name', 'whatsapp_number'] as const;
 	const emailOrder = ['email', 'password'] as const;
 	const passwordOrder = ['password'] as const;
@@ -44,7 +52,7 @@
 			}),
 		onSuccess: async () => {
 			notifySuccess('Account updated', 'The profile changes are saved.');
-			await queryClient.invalidateQueries({ queryKey });
+			await invalidate();
 		}
 	}));
 
@@ -81,7 +89,7 @@
 				});
 				notifySuccess('Login email changed', 'Prior sessions and passwords no longer work.');
 				emailForm.setFieldValue('password', '');
-				await queryClient.invalidateQueries({ queryKey });
+				await invalidate();
 			} catch (cause) {
 				await applyApiError(
 					emailForm,
@@ -107,7 +115,7 @@
 					'Prior sessions no longer work. It expires in 24 hours.'
 				);
 				passwordForm.reset();
-				await queryClient.invalidateQueries({ queryKey });
+				await invalidate();
 			} catch (cause) {
 				await applyApiError(
 					passwordForm,
