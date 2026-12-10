@@ -133,6 +133,23 @@
 			: (agentNameById.get(agentId) ?? '…')
 	);
 
+	const testScheduledAt = $derived(
+		scheduledDate !== '' && scheduledTime !== ''
+			? toIndiaTimestamp(`${scheduledDate}T${scheduledTime}`)
+			: ''
+	);
+
+	function leadLabel(minutes: number | undefined): string {
+		if (minutes === undefined) return 'Not set';
+		if (testScheduledAt === '') return `${minutes} minutes before test start`;
+		const at = new Date(new Date(testScheduledAt).getTime() - minutes * 60_000);
+		return Number.isNaN(at.getTime())
+			? `${minutes} minutes before test start`
+			: `${formatIndiaDateTime(at.toISOString())} (${minutes} minutes before test start)`;
+	}
+
+	const alertLeadLabel = $derived(leadLabel(source?.settings.booking_alert_minutes));
+	const ensureLeadLabel = $derived(leadLabel(source?.settings.ensure_opened_minutes));
 	function validate(): Record<string, string> {
 		const errors: Record<string, string> = {};
 		if (scheduledDate === '' || scheduledTime === '') {
@@ -263,6 +280,14 @@
 								{sourceNights === 1 ? 'night' : 'nights'}
 							</span>
 						</dd>
+						<dt class="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+							Alert before start
+						</dt>
+						<dd class="text-sm font-medium tabular-nums">{alertLeadLabel}</dd>
+						<dt class="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+							Ensure opened
+						</dt>
+						<dd class="text-sm font-medium tabular-nums">{ensureLeadLabel}</dd>
 					</dl>
 					<p
 						class="mt-3 flex items-start gap-1.5 border-t border-border/60 pt-2.5 text-xs leading-relaxed text-muted-foreground"

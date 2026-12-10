@@ -1,53 +1,13 @@
 import { z } from 'zod';
-import { TRIGGER_WINDOW_MINUTES } from '../constants/booking.js';
 import { OTP_PATHS, PAYMENT_TYPES } from '../constants/settings.js';
-import { LOCAL_DATE_TIME_PATTERN } from '../constants/validation.js';
 import {
 	emptyOrAllowedText,
 	optionalNumber,
 	whatsappNumberSchema
 } from './validation.js';
 
-function timeMinutes(value: string): number | null {
-	const match = /^(\d{2}):(\d{2})$/.exec(value);
-	if (!match) return null;
-	const hours = Number(match[1]);
-	const minutes = Number(match[2]);
-	if (hours > 23 || minutes > 59) return null;
-	return hours * 60 + minutes;
-}
-
-export function validateTriggerWindow(
-	scheduledAt: string,
-	start: string,
-	end: string,
-	refinement: z.RefinementCtx
-): void {
-	if (!LOCAL_DATE_TIME_PATTERN.test(scheduledAt)) return;
-	if (start === '' || end === '') return;
-
-	const scheduled = timeMinutes(scheduledAt.slice(11, 16));
-	const startTime = timeMinutes(start.slice(11, 16));
-	const endTime = timeMinutes(end.slice(11, 16));
-	if (scheduled === null || startTime === null || endTime === null) return;
-
-	if (startTime < scheduled - TRIGGER_WINDOW_MINUTES || startTime > scheduled) {
-		refinement.addIssue({
-			code: 'custom',
-			path: ['settings', 'auto_trigger_start_at'],
-			message: `Start must be within ${TRIGGER_WINDOW_MINUTES} minutes before the scheduled time.`
-		});
-	}
-	if (endTime < scheduled || endTime > scheduled + TRIGGER_WINDOW_MINUTES) {
-		refinement.addIssue({
-			code: 'custom',
-			path: ['settings', 'auto_trigger_end_at'],
-			message: `End must be within ${TRIGGER_WINDOW_MINUTES} minutes after the scheduled time.`
-		});
-	}
-}
-
-export function createSettingsSchemas() {
+export function createSettingsSchemas(options?: { requireEnsureOpened?: boolean }) {
+	const requireEnsureOpened = options?.requireEnsureOpened ?? false;
 	const settingsSchema = z
 		.object({
 			whatsapp_number: whatsappNumberSchema,
@@ -60,41 +20,20 @@ export function createSettingsSchemas() {
 				'Enter 0 or more minutes.',
 				true
 			),
-			auto_trigger_start_at: z.string(),
-			auto_trigger_end_at: z.string(),
+			ensure_opened_minutes: optionalNumber(
+				1,
+				Number.MAX_SAFE_INTEGER,
+				'Enter 1 or more minutes.',
+				true
+			),
 			otp_path: emptyOrAllowedText(OTP_PATHS, 'Choose a verification mode.')
 		})
 		.superRefine((value, refinement) => {
-			const start = value.auto_trigger_start_at;
-			const end = value.auto_trigger_end_at;
-			if (start === '' && end === '') return;
-			if (start === '' || end === '') {
+			if (requireEnsureOpened && value.ensure_opened_minutes.trim() === '') {
 				refinement.addIssue({
 					code: 'custom',
-					path: ['auto_trigger_start_at'],
-					message: 'Set both trigger times.'
-				});
-				return;
-			}
-			if (!LOCAL_DATE_TIME_PATTERN.test(start)) {
-				refinement.addIssue({
-					code: 'custom',
-					path: ['auto_trigger_start_at'],
-					message: 'Choose a valid trigger start time.'
-				});
-			}
-			if (!LOCAL_DATE_TIME_PATTERN.test(end)) {
-				refinement.addIssue({
-					code: 'custom',
-					path: ['auto_trigger_end_at'],
-					message: 'Choose a valid trigger end time.'
-				});
-			}
-			if (LOCAL_DATE_TIME_PATTERN.test(start) && LOCAL_DATE_TIME_PATTERN.test(end) && end <= start) {
-				refinement.addIssue({
-					code: 'custom',
-					path: ['auto_trigger_end_at'],
-					message: 'End must be after the start.'
+					path: ['ensure_opened_minutes'],
+					message: 'Enter 1 or more minutes.'
 				});
 			}
 			if (value.payment_type === 'QR_CODE' && value.qr_zoom.trim() !== '') {

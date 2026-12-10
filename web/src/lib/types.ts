@@ -67,8 +67,7 @@ export interface BookingSettings {
 	whatsapp_number?: string;
 	payment_type?: PaymentType;
 	phase_2_accelerator?: number;
-	auto_trigger_start_at?: string;
-	auto_trigger_end_at?: string;
+	ensure_opened_minutes?: number;
 	qr_zoom?: number;
 	booking_alert_minutes?: number;
 	otp_path?: OTPPath;

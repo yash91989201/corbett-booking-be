@@ -14,8 +14,7 @@ export const FIELD_ORDER = [
 	'settings.phase_2_accelerator',
 	'settings.qr_zoom',
 	'settings.booking_alert_minutes',
-	'settings.auto_trigger_start_at',
-	'settings.auto_trigger_end_at'
+	'settings.ensure_opened_minutes'
 ] as const;
 
 export const ROSTER_FIELDS = [

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { requiredRoomCount } from '../booking.js';
 import { LOCAL_DATE_TIME_PATTERN } from '../constants/validation.js';
 import { createPassengerSchemas } from './passenger.js';
-import { createSettingsSchemas, validateTriggerWindow } from './settings.js';
+import { createSettingsSchemas } from './settings.js';
 import { createStaySchemas } from './stay.js';
 import type { BookingSchemaContext } from './types.js';
 import { maxText, requiredText } from './validation.js';
@@ -46,20 +46,13 @@ export function createBookingSchemas(context: BookingSchemaContext) {
 		passengersArray,
 		passengersStep
 	} = createPassengerSchemas(context);
-	const { settingsSchema } = createSettingsSchemas();
-	const settingsStep = z
-		.object({
-			scheduled_at: scheduledAt,
-			settings: settingsSchema
-		})
-		.superRefine((value, refinement) => {
-			validateTriggerWindow(
-				value.scheduled_at,
-				value.settings.auto_trigger_start_at,
-				value.settings.auto_trigger_end_at,
-				refinement
-			);
-		});
+	const { settingsSchema } = createSettingsSchemas({
+		requireEnsureOpened: context.requireEnsureOpened
+	});
+	const settingsStep = z.object({
+		scheduled_at: scheduledAt,
+		settings: settingsSchema
+	});
 
 	const passengersGate = z.object({
 		passengers: z.array(passengerGate).min(1, { message: 'Add at least one passenger.' }).max(6)
@@ -78,12 +71,7 @@ export function createBookingSchemas(context: BookingSchemaContext) {
 		.superRefine((value, refinement) => {
 			refineStay(value, refinement);
 			addChildrenIssue(value.passengers, refinement);
-			validateTriggerWindow(
-				value.scheduled_at,
-				value.settings.auto_trigger_start_at,
-				value.settings.auto_trigger_end_at,
-				refinement
-			);
+
 			const rooms = Number(value.room_count);
 			if (Number.isInteger(rooms) && rooms < requiredRoomCount(value.passengers.length)) {
 				refinement.addIssue({

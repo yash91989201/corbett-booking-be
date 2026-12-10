@@ -69,15 +69,15 @@
 		if (settings.qr_zoom !== undefined) {
 			rows.push(['QR zoom', String(settings.qr_zoom)]);
 		}
-		if (settings.auto_trigger_start_at) {
-			rows.push(['Trigger start', formatIndiaDayTime(settings.auto_trigger_start_at)]);
-		}
-		if (settings.auto_trigger_end_at) {
-			rows.push(['Trigger end', formatIndiaDayTime(settings.auto_trigger_end_at)]);
-		}
 		if (settings.booking_alert_minutes !== undefined) {
-			rows.push(['Alert before start', `${settings.booking_alert_minutes} minutes`]);
+			rows.push(['Alert before start', `${settings.booking_alert_minutes} minutes before start`]);
 		}
+		rows.push([
+			'Ensure opened',
+			settings.ensure_opened_minutes !== undefined
+				? `${settings.ensure_opened_minutes} minutes before start`
+				: 'Not set'
+		]);
 		return rows;
 	});
 
@@ -205,7 +205,7 @@
 			<Card.Root>
 				<Card.Header>
 					<Card.Title>Automation settings</Card.Title>
-					<Card.Description>Messaging, payment and trigger configuration</Card.Description>
+					<Card.Description>Messaging, payment and lead settings</Card.Description>
 				</Card.Header>
 				<Card.Content>
 					<dl class="grid gap-x-8 gap-y-4 sm:grid-cols-2">

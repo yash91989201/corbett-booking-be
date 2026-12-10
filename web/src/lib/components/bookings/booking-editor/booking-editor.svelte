@@ -27,7 +27,6 @@
     requiredRoomCount,
     touristTypeLabels,
   } from "#lib/booking.js";
-  import { TRIGGER_WINDOW_MINUTES } from "#lib/constants/booking.js";
   import { OTP_PATHS, OTP_PATH_LABELS } from "#lib/constants/settings.js";
   import { FIELD_ORDER, ROSTER_FIELDS } from "#lib/constants/booking-form.js";
   import { PAX_CATEGORIES } from "#lib/constants/passenger.js";
@@ -64,7 +63,6 @@
     FormCombobox,
     FormDateRangePicker,
     FormDateTimePicker,
-    FormTimePicker,
   } from "#lib/components/ui/form/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import * as Progress from "#lib/components/ui/progress/index.js";
@@ -137,6 +135,7 @@
       maxStayDate,
       requireBookingType: mode === "create",
       requireIdValue: mode === "create",
+      requireEnsureOpened: mode === "create",
     }),
   );
 
@@ -158,14 +157,6 @@
 
   function joinDateTime(date: string, time: string): string {
     return date !== "" && time !== "" ? `${date}T${time}` : "";
-  }
-
-  function shiftTime(value: string, minutes: number): string {
-    const match = /^(\d{2}):(\d{2})$/.exec(value);
-    if (!match) return "";
-    const total =
-      (Number(match[1]) * 60 + Number(match[2]) + minutes + 1440) % 1440;
-    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
   }
 
   // Every new booking starts with one typed passenger; the type counts drive the roster.
@@ -211,10 +202,7 @@
     accelerator: string;
     qrZoom: string;
     alertMinutes: string;
-    triggerStartDate: string;
-    triggerStartTime: string;
-    triggerEndDate: string;
-    triggerEndTime: string;
+    ensureOpened: string;
     passengers: PassengerRow[];
   };
   type DraftPassenger = Omit<PassengerRow, "front" | "back">;
@@ -330,10 +318,7 @@
       accelerator: stringOr(draft.accelerator, base.accelerator),
       qrZoom: stringOr(draft.qrZoom, base.qrZoom),
       alertMinutes: stringOr(draft.alertMinutes, base.alertMinutes),
-      triggerStartDate: stringOr(draft.triggerStartDate, base.triggerStartDate),
-      triggerStartTime: stringOr(draft.triggerStartTime, base.triggerStartTime),
-      triggerEndDate: stringOr(draft.triggerEndDate, base.triggerEndDate),
-      triggerEndTime: stringOr(draft.triggerEndTime, base.triggerEndTime),
+      ensureOpened: stringOr(draft.ensureOpened, base.ensureOpened),
       passengers:
         passengers.length > 0
           ? passengers
@@ -378,14 +363,12 @@
         : initial
           ? ""
           : "10",
-    triggerStartDate: dateInput(initial?.settings.auto_trigger_start_at),
-    triggerStartTime: initial
-      ? timeInput(initial.settings.auto_trigger_start_at)
-      : shiftTime("10:00", -TRIGGER_WINDOW_MINUTES),
-    triggerEndDate: dateInput(initial?.settings.auto_trigger_end_at),
-    triggerEndTime: initial
-      ? timeInput(initial.settings.auto_trigger_end_at)
-      : shiftTime("10:00", TRIGGER_WINDOW_MINUTES),
+    ensureOpened:
+      initial?.settings.ensure_opened_minutes !== undefined
+        ? String(initial.settings.ensure_opened_minutes)
+        : initial
+          ? ""
+          : "15",
     passengers: (initial
       ? initial.passengers.map(toRow)
       : [typedPassenger("indian")]) as PassengerRow[],
@@ -429,11 +412,7 @@
   let accelerator = $state(start.accelerator);
   let qrZoom = $state(start.qrZoom);
   let alertMinutes = $state(start.alertMinutes);
-  let triggerStartDate = $state(start.triggerStartDate);
-  let triggerStartTime = $state(start.triggerStartTime);
-  let triggerEndDate = $state(start.triggerEndDate);
-  let triggerEndTime = $state(start.triggerEndTime);
-  let syncedScheduledTime = $state(start.scheduledTime);
+  let ensureOpened = $state(start.ensureOpened);
 
   const whatsappForm = createAppForm(() => ({
     defaultValues: {
@@ -472,50 +451,6 @@
       setFieldError(whatsappForm, "settings.whatsapp_number", message);
     }
   }
-
-  // The trigger date always follows the scheduled date; only the start/end
-  // times are editable. This keeps the posted timestamps complete.
-  let syncedScheduledDate = $state("");
-  $effect(() => {
-    const date = scheduledDate;
-    if (date === "") {
-      if (triggerStartDate !== "" || triggerEndDate !== "") {
-        triggerStartDate = "";
-        triggerEndDate = "";
-        triggerStartTime = "";
-        triggerEndTime = "";
-      }
-      syncedScheduledDate = "";
-      return;
-    }
-    if (date === syncedScheduledDate) return;
-    triggerStartDate = date;
-    triggerEndDate = date;
-    if (triggerStartTime === "") {
-      triggerStartTime = shiftTime(scheduledTime, -TRIGGER_WINDOW_MINUTES);
-    }
-    if (triggerEndTime === "") {
-      triggerEndTime = shiftTime(scheduledTime, TRIGGER_WINDOW_MINUTES);
-    }
-    syncedScheduledDate = date;
-  });
-
-  // The trigger window defaults around the scheduled time. Trigger changes
-  // never feed back into the schedule.
-  $effect(() => {
-    const time = scheduledTime;
-    if (time === syncedScheduledTime) return;
-    syncedScheduledTime = time;
-    if (scheduledDate === "" || time === "") {
-      triggerStartTime = "";
-      triggerEndTime = "";
-      return;
-    }
-    triggerStartTime = shiftTime(time, -TRIGGER_WINDOW_MINUTES);
-    triggerEndTime = shiftTime(time, TRIGGER_WINDOW_MINUTES);
-    clearErrorAt("settings.auto_trigger_start_at");
-    clearErrorAt("settings.auto_trigger_end_at");
-  });
 
   let passengers = $state<PassengerRow[]>(
     start.passengers.map((row) => ({ ...row })),
@@ -592,8 +527,7 @@
       phase_2_accelerator: accelerator,
       qr_zoom: qrZoom,
       booking_alert_minutes: alertMinutes,
-      auto_trigger_start_at: joinDateTime(scheduledDate, triggerStartTime),
-      auto_trigger_end_at: joinDateTime(scheduledDate, triggerEndTime),
+      ensure_opened_minutes: ensureOpened,
     },
   });
 
@@ -839,8 +773,7 @@
       accelerator !== "" ||
       qrZoom !== "" ||
       alertMinutes !== "" ||
-      joinDateTime(triggerStartDate, triggerStartTime) !== "" ||
-      joinDateTime(triggerEndDate, triggerEndTime) !== "",
+      ensureOpened !== "",
   );
   const allRequiredComplete = $derived(
     bookingComplete && stayComplete && passengersStepComplete,
@@ -886,9 +819,8 @@
       accelerator.trim() !== "",
       qrZoom.trim() !== "",
       alertMinutes.trim() !== "",
-      joinDateTime(triggerStartDate, triggerStartTime) !== "",
-      joinDateTime(triggerEndDate, triggerEndTime) !== "",
-    ].filter(Boolean).length / 7,
+      ensureOpened.trim() !== "",
+    ].filter(Boolean).length / 6,
     allRequiredComplete ? 1 : 0,
   ]);
   const bookingError = $derived(
@@ -938,7 +870,7 @@
     {
       id: "settings",
       label: "Settings",
-      description: "Trigger times are entered in Asia/Kolkata.",
+      description: "Messaging, payment and lead settings.",
       complete: settingsFilled,
       error: settingsError,
     },
@@ -1019,10 +951,7 @@
       accelerator,
       qrZoom,
       alertMinutes,
-      triggerStartDate,
-      triggerStartTime,
-      triggerEndDate,
-      triggerEndTime,
+      ensureOpened,
       passengers,
     }),
   );
@@ -1115,22 +1044,6 @@
       parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")
     ).toUpperCase();
   }
-  const triggerStart = $derived(
-    joinDateTime(triggerStartDate, triggerStartTime),
-  );
-  const triggerEnd = $derived(joinDateTime(triggerEndDate, triggerEndTime));
-  const triggerWindowLabel = $derived.by(() => {
-    if (triggerStart === "" && triggerEnd === "") return "No automatic trigger";
-    if (triggerStart === "" || triggerEnd === "") {
-      return triggerStart !== ""
-        ? `Starts ${formatIndiaDayTime(toIndiaTimestamp(triggerStart))}`
-        : `Ends ${formatIndiaDayTime(toIndiaTimestamp(triggerEnd))}`;
-    }
-    if (triggerStartDate === triggerEndDate) {
-      return `${showDate(triggerStartDate)}, ${triggerStartTime}–${triggerEndTime} IST`;
-    }
-    return `${formatIndiaDayTime(toIndiaTimestamp(triggerStart))} – ${formatIndiaDayTime(toIndiaTimestamp(triggerEnd))}`;
-  });
   const stayDate = new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
     month: "short",
@@ -1269,17 +1182,7 @@
       accelerator = "1.50";
       qrZoom = "2.0";
       alertMinutes = "10";
-      if (scheduledDate !== "") {
-        triggerStartDate = scheduledDate;
-        triggerEndDate = scheduledDate;
-        triggerStartTime = shiftTime(scheduledTime, -TRIGGER_WINDOW_MINUTES);
-        triggerEndTime = shiftTime(scheduledTime, TRIGGER_WINDOW_MINUTES);
-      } else {
-        triggerStartDate = "";
-        triggerStartTime = "";
-        triggerEndDate = "";
-        triggerEndTime = "";
-      }
+      ensureOpened = "15";
     }
     await tick();
     stepHeading?.focus({ preventScroll: true });
@@ -1320,8 +1223,6 @@
       : "";
     scheduledDate = dateInput(detail.scheduled_at);
     scheduledTime = timeInput(detail.scheduled_at);
-    syncedScheduledDate = scheduledDate;
-    syncedScheduledTime = scheduledTime;
     checkIn = detail.details.check_in;
     checkOut = detail.details.check_out;
     roomCount = String(detail.details.room_count);
@@ -1342,10 +1243,10 @@
       detail.settings.booking_alert_minutes !== undefined
         ? String(detail.settings.booking_alert_minutes)
         : "";
-    triggerStartDate = dateInput(detail.settings.auto_trigger_start_at);
-    triggerStartTime = timeInput(detail.settings.auto_trigger_start_at);
-    triggerEndDate = dateInput(detail.settings.auto_trigger_end_at);
-    triggerEndTime = timeInput(detail.settings.auto_trigger_end_at);
+    ensureOpened =
+      detail.settings.ensure_opened_minutes !== undefined
+        ? String(detail.settings.ensure_opened_minutes)
+        : "";
     passengers = detail.passengers.map(toRow);
     currentPassenger = 0;
     fieldErrors = {};
@@ -1354,12 +1255,6 @@
   }
 
   function buildPayload(): BookingWrite {
-    const triggerStart =
-      triggerStartTime !== ""
-        ? joinDateTime(scheduledDate, triggerStartTime)
-        : "";
-    const triggerEnd =
-      triggerEndTime !== "" ? joinDateTime(scheduledDate, triggerEndTime) : "";
     const roster: PassengerInput[] = passengers.map((row, position) => {
       const input: PassengerInput = {
         position: position + 1,
@@ -1406,11 +1301,8 @@
         ...(alertMinutes !== ""
           ? { booking_alert_minutes: Number(alertMinutes) }
           : {}),
-        ...(triggerStart !== ""
-          ? { auto_trigger_start_at: toIndiaTimestamp(triggerStart) }
-          : {}),
-        ...(triggerEnd !== ""
-          ? { auto_trigger_end_at: toIndiaTimestamp(triggerEnd) }
+        ...(ensureOpened !== ""
+          ? { ensure_opened_minutes: Number(ensureOpened) }
           : {}),
       },
       details: {
@@ -1569,8 +1461,6 @@
       : "";
     scheduledDate = source.scheduledDate;
     scheduledTime = source.scheduledTime;
-    syncedScheduledDate = source.scheduledDate;
-    syncedScheduledTime = source.scheduledTime;
     checkIn = source.checkIn;
     checkOut = source.checkOut;
     roomCount = source.roomCount;
@@ -1581,10 +1471,7 @@
     accelerator = source.accelerator;
     qrZoom = source.qrZoom;
     alertMinutes = source.alertMinutes;
-    triggerStartDate = source.triggerStartDate;
-    triggerStartTime = source.triggerStartTime;
-    triggerEndDate = source.triggerEndDate;
-    triggerEndTime = source.triggerEndTime;
+    ensureOpened = source.ensureOpened;
     passengers = source.passengers.map((row) => ({ ...row }));
     currentPassenger = 0;
   }
@@ -2274,7 +2161,7 @@
               </Field.Field>
 
               <h3 class="text-sm font-semibold sm:col-span-2 md:col-span-6">
-                Automatic trigger
+                Automation
               </h3>
 
               <Field.Field
@@ -2369,11 +2256,11 @@
               >
                 <div class="flex items-center gap-1">
                   <Field.Label for="booking-alert-minutes"
-                    >Alert minutes</Field.Label
+                    >Alert before start</Field.Label
                   >
                   {@render infoHint(
-                    "Alert minutes",
-                    "Minutes before the trigger start to send the booking alert. Use 0 or more.",
+                    "Alert before start",
+                    "Minutes before Scheduled at. Use 0 or more.",
                   )}
                 </div>
                 <Input
@@ -2402,45 +2289,46 @@
                 />
               </Field.Field>
 
-              <FormTimePicker
-                class="sm:col-span-1 md:col-span-3"
-                id="booking-trigger-start-time"
-                name="settings.auto_trigger_start_at"
-                label="Auto trigger start"
-                aria-label="Auto trigger start time"
-                bind:value={triggerStartTime}
-                disabled={submitting}
-                errorId="booking-trigger-start-error"
-                errors={[
-                  { message: errorFor("settings.auto_trigger_start_at") },
-                ]}
+              <Field.Field
+                class="sm:col-span-2 md:col-span-2"
+                data-invalid={errorFor("settings.ensure_opened_minutes")
+                  ? "true"
+                  : undefined}
               >
-                {#snippet hint()}
+                <div class="flex items-center gap-1">
+                  <Field.Label for="booking-ensure-opened"
+                    >Ensure opened</Field.Label
+                  >
                   {@render infoHint(
-                    "Auto trigger start",
-                    "Start of the trigger window; must be within 5 minutes before the scheduled time. Updates automatically with the schedule.",
+                    "Ensure opened",
+                    "Minutes before Scheduled at.",
                   )}
-                {/snippet}
-              </FormTimePicker>
-
-              <FormTimePicker
-                class="sm:col-span-1 md:col-span-3"
-                id="booking-trigger-end-time"
-                name="settings.auto_trigger_end_at"
-                label="Auto trigger end"
-                aria-label="Auto trigger end time"
-                bind:value={triggerEndTime}
-                disabled={submitting}
-                errorId="booking-trigger-end-error"
-                errors={[{ message: errorFor("settings.auto_trigger_end_at") }]}
-              >
-                {#snippet hint()}
-                  {@render infoHint(
-                    "Auto trigger end",
-                    "End of the trigger window; must be within 5 minutes after the scheduled time. Updates automatically with the schedule.",
-                  )}
-                {/snippet}
-              </FormTimePicker>
+                </div>
+                <Input
+                  id="booking-ensure-opened"
+                  name="settings.ensure_opened_minutes"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="Minutes before start"
+                  value={ensureOpened}
+                  oninput={(event) =>
+                    (ensureOpened = event.currentTarget.value)}
+                  disabled={submitting}
+                  aria-invalid={errorFor("settings.ensure_opened_minutes")
+                    ? "true"
+                    : undefined}
+                  aria-describedby={errorFor("settings.ensure_opened_minutes")
+                    ? "booking-ensure-opened-error"
+                    : undefined}
+                />
+                <Field.Error
+                  id="booking-ensure-opened-error"
+                  errors={errorFor("settings.ensure_opened_minutes")
+                    ? [{ message: errorFor("settings.ensure_opened_minutes") }]
+                    : []}
+                />
+              </Field.Field>
             </div>
           {/if}
 
@@ -2917,19 +2805,23 @@
                     <dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <dt class="text-xs text-muted-foreground">
-                          Booking alert
+                          Alert before start
                         </dt>
                         <dd class="mt-0.5 text-sm">
                           {alertMinutes === ""
                             ? "No alert"
-                            : `${alertMinutes} min`}
+                            : `${alertMinutes} min before start`}
                         </dd>
                       </div>
                       <div>
                         <dt class="text-xs text-muted-foreground">
-                          Automatic trigger
+                          Ensure opened
                         </dt>
-                        <dd class="mt-0.5 text-sm">{triggerWindowLabel}</dd>
+                        <dd class="mt-0.5 text-sm">
+                          {ensureOpened === ""
+                            ? "Not set"
+                            : `${ensureOpened} min before start`}
+                        </dd>
                       </div>
                       <div>
                         <dt class="text-xs text-muted-foreground">OTP path</dt>

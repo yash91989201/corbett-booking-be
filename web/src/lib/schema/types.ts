@@ -4,6 +4,7 @@ export interface BookingSchemaContext {
 	maxStayDate: string;
 	requireBookingType: boolean;
 	requireIdValue: boolean;
+	requireEnsureOpened: boolean;
 }
 
 export interface PassengerFormValue {
