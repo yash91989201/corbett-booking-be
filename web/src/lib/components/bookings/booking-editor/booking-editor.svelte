@@ -14,7 +14,7 @@
 		readBookingDraft,
 		writeBookingDraft
 	} from '#lib/booking-draft.js';
-	import { paxCategoryLabels, paymentTypeLabels, requiredRoomCount } from '#lib/booking.js';
+	import { bookingTypeLabels, paxCategoryLabels, paymentTypeLabels, requiredRoomCount } from '#lib/booking.js';
 	import { TRIGGER_WINDOW_MINUTES } from '#lib/constants/booking.js';
 	import { FIELD_ORDER, ROSTER_FIELDS } from '#lib/constants/booking-form.js';
 	import { PAX_CATEGORIES } from '#lib/constants/passenger.js';
@@ -52,6 +52,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type {
 		BookingDetail,
+		BookingType,
 		BookingWrite,
 		PaxCategory,
 		PassengerInput,
@@ -73,11 +74,35 @@
 		return localDateInput(date);
 	})();
 
-	const bookingSchemas = createBookingSchemas({
-		currentYear,
-		today: todayInput,
-		maxStayDate
-	});
+	let {
+		mode,
+		initial = null,
+		agents,
+		nationalities,
+		detailHref,
+		draftKey = null,
+		onSave,
+		onReload
+	}: {
+		mode: 'create' | 'edit';
+		initial?: BookingDetail | null;
+		agents: StaffAccount[];
+		nationalities: string[];
+		detailHref: string | null;
+		draftKey?: string | null;
+		onSave: (body: BookingWrite) => Promise<void>;
+		onReload?: () => Promise<BookingDetail | null>;
+	} = $props();
+
+	// Mode is fixed for the life of this editor instance; schemas are built once.
+	const bookingSchemas = untrack(() =>
+		createBookingSchemas({
+			currentYear,
+			today: todayInput,
+			maxStayDate,
+			requireBookingType: mode === 'create'
+		})
+	);
 
 	function localDateInput(date: Date): string {
 		const year = date.getFullYear();
@@ -131,6 +156,7 @@
 	}
 
 	type FormStart = {
+		bookingType: string;
 		name: string;
 		agentId: string;
 		scheduledDate: string;
@@ -199,6 +225,7 @@
 			: [];
 		return {
 			name: stringOr(draft.name, base.name),
+			bookingType: stringOr(draft.bookingType, base.bookingType),
 			agentId: stringOr(draft.agentId, base.agentId),
 			scheduledDate: stringOr(draft.scheduledDate, base.scheduledDate),
 			scheduledTime: stringOr(draft.scheduledTime, base.scheduledTime),
@@ -221,32 +248,13 @@
 		};
 	}
 
-	let {
-		mode,
-		initial = null,
-		agents,
-		nationalities,
-		detailHref,
-		draftKey = null,
-		onSave,
-		onReload
-	}: {
-		mode: 'create' | 'edit';
-		initial?: BookingDetail | null;
-		agents: StaffAccount[];
-		nationalities: string[];
-		detailHref: string | null;
-		draftKey?: string | null;
-		onSave: (body: BookingWrite) => Promise<void>;
-		onReload?: () => Promise<BookingDetail | null>;
-	} = $props();
-
 	const storageKey = untrack(() => bookingDraftStorageKey(draftKey));
 
 	// The page remounts this editor under a key after a reload, so the
 	// initial booking is read once rather than tracked.
 	const serverStart: FormStart = untrack(() => ({
 		name: initial?.name ?? '',
+		bookingType: initial?.booking_type ?? (mode === 'create' ? 'indian' : ''),
 		agentId: initial?.agent_id ?? '',
 		scheduledDate: dateInput(initial?.scheduled_at),
 		scheduledTime: initial ? timeInput(initial.scheduled_at) : '10:00',
@@ -305,6 +313,7 @@
 	let clearOpen = $state(false);
 
 	let name = $state(start.name);
+	let bookingType = $state(start.bookingType);
 	let agentId = $state(start.agentId);
 	let scheduledDate = $state(start.scheduledDate);
 	let scheduledTime = $state(start.scheduledTime);
@@ -411,6 +420,7 @@
 
 	const formValues = $derived({
 		name,
+		booking_type: bookingType,
 		agent_id: agentId,
 		scheduled_at: joinDateTime(scheduledDate, scheduledTime),
 		check_in: checkIn,
@@ -546,6 +556,7 @@
 			? 'Not set'
 			: (paymentTypeLabels[paymentType as keyof typeof paymentTypeLabels] ?? paymentType)
 	);
+
 	const rosterError = $derived(errorFor('passengers'));
 	const paxError = $derived(PAX_CATEGORIES.map((key) => errorFor(`pax_count.${key}`)).find(Boolean));
 
@@ -581,9 +592,9 @@
 	);
 	const allRequiredComplete = $derived(bookingComplete && stayComplete && passengersComplete);
 	const stepProgress = $derived([
-		[name.trim() !== '', agentId !== '', scheduledDate !== '', scheduledTime !== ''].filter(
+		[bookingType !== '', name.trim() !== '', agentId !== '', scheduledDate !== '', scheduledTime !== ''].filter(
 			Boolean
-		).length / 4,
+		).length / 5,
 		[checkIn !== '', checkOut !== '', roomCount !== '', stayName.trim() !== '', roomName.trim() !== ''].filter(
 			Boolean
 		).length / 5,
@@ -617,7 +628,7 @@
 		allRequiredComplete ? 1 : 0
 	]);
 	const bookingError = $derived(
-		['name', 'agent_id', 'scheduled_at'].some((field) => fieldErrors[field] !== undefined)
+		['booking_type', 'name', 'agent_id', 'scheduled_at'].some((field) => fieldErrors[field] !== undefined)
 	);
 	const stayError = $derived(
 		['check_in', 'check_out', 'room_count', 'stay_name', 'room_name'].some(
@@ -636,7 +647,7 @@
 		{
 			id: 'booking',
 			label: 'Booking',
-			description: 'Assignment and schedule.',
+			description: 'Reservation details and schedule.',
 			complete: bookingComplete,
 			error: bookingError
 		},
@@ -690,6 +701,7 @@
 	const currentDraftData = $derived<DraftData>(
 		toDraftData({
 			name,
+			bookingType,
 			agentId,
 			scheduledDate,
 			scheduledTime,
@@ -876,6 +888,7 @@
 		formError = null;
 		if (currentStep === 0) {
 			name = '';
+			bookingType = mode === 'create' ? 'indian' : '';
 			agentId = '';
 			scheduledDate = '';
 			scheduledTime = '10:00';
@@ -938,6 +951,7 @@
 
 	function resetFrom(detail: BookingDetail): void {
 		name = detail.name;
+		bookingType = detail.booking_type ?? '';
 		agentId = detail.agent_id ?? '';
 		prefilledAgentWhatsApp = detail.agent_id
 			? (agents.find((agent) => agent.id === detail.agent_id)?.whatsapp_number ?? '')
@@ -998,6 +1012,7 @@
 		});
 		return {
 			name,
+			...(bookingType !== '' ? { booking_type: bookingType as BookingType } : {}),
 			agent_id: agentId,
 			scheduled_at: toIndiaTimestamp(joinDateTime(scheduledDate, scheduledTime)),
 			settings: {
@@ -1135,6 +1150,7 @@
 
 	function applyStart(source: FormStart): void {
 		name = source.name;
+		bookingType = source.bookingType;
 		agentId = source.agentId;
 		prefilledAgentWhatsApp = source.agentId
 			? (agents.find((agent) => agent.id === source.agentId)?.whatsapp_number ?? '')
@@ -1286,7 +1302,7 @@
 
 				<div class="mt-6">
 					{#if currentStep === 0}
-						<div class="grid gap-4 sm:grid-cols-2">
+						<div class="space-y-4">
 			<Field.Field data-invalid={errorFor('name') ? 'true' : undefined}>
 				<Field.Label for="booking-name">Name</Field.Label>
 				<Input
@@ -1306,24 +1322,69 @@
 				/>
 			</Field.Field>
 
-			<FormCombobox
-				id="booking-agent"
-				name="agent_id"
-				label="Agent"
-				options={agentOptions}
-				bind:value={agentId}
-				onSelect={selectAgent}
-				placeholder="Select agent"
-				searchPlaceholder="Search agents…"
-				emptyText="No agent found."
-				disabled={submitting}
-				required
-				invalid={errorFor('agent_id') !== undefined}
-				errors={[{ message: errorFor('agent_id') }]}
-			/>
+							<div class="grid gap-4 sm:grid-cols-2">
+			<Field.Field data-invalid={errorFor('booking_type') ? 'true' : undefined}>
+				<div class="flex items-center gap-1">
+					<Field.Label id="booking-type-label">Booking type</Field.Label>
+					{@render infoHint(
+						'Booking type',
+						'Classifies the reservation; independent of passenger nationality and category.'
+					)}
+				</div>
+				<div
+					role="radiogroup"
+					aria-labelledby="booking-type-label"
+					aria-describedby={errorFor('booking_type') ? 'booking-type-error' : undefined}
+					class="grid grid-cols-2 gap-2"
+					data-invalid={errorFor('booking_type') ? 'true' : undefined}
+				>
+					{#each Object.entries(bookingTypeLabels) as [value, label] (value)}
+						<label
+							class="flex h-9 cursor-pointer items-center gap-2 rounded-3xl border px-3 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/40 {bookingType ===
+							value
+								? 'border-primary/60 bg-primary/15 text-foreground'
+								: 'border-border/60 bg-input/40 text-muted-foreground hover:border-border hover:text-foreground'} {errorFor(
+								'booking_type'
+							)
+								? 'border-destructive/50'
+								: ''}"
+						>
+							<input
+								type="radio"
+								name="booking_type"
+								{value}
+								bind:group={bookingType}
+								disabled={submitting}
+								aria-describedby={errorFor('booking_type')
+									? 'booking-type-error'
+									: undefined}
+								class="peer sr-only"
+							/>
+							<span
+								class="grid size-4 shrink-0 place-items-center rounded-full border {bookingType ===
+								value
+									? 'border-primary'
+									: 'border-muted-foreground/60'} peer-focus-visible:ring-2 peer-focus-visible:ring-ring/40"
+								aria-hidden="true"
+							>
+								<span
+									class="size-2 rounded-full bg-primary transition-transform {bookingType ===
+									value
+										? 'scale-100'
+										: 'scale-0'}"
+								></span>
+							</span>
+							<span>{label}</span>
+						</label>
+					{/each}
+				</div>
+				<Field.Error
+					id="booking-type-error"
+					errors={errorFor('booking_type') ? [{ message: errorFor('booking_type') }] : []}
+				/>
+			</Field.Field>
 
 			<FormDateTimePicker
-				class="sm:col-span-2"
 				id="booking-scheduled-at"
 				name="scheduled_at"
 				label="Scheduled at"
@@ -1341,7 +1402,24 @@
 					)}
 				{/snippet}
 			</FormDateTimePicker>
-				</div>
+							</div>
+
+			<FormCombobox
+				id="booking-agent"
+				name="agent_id"
+				label="Agent"
+				options={agentOptions}
+				bind:value={agentId}
+				onSelect={selectAgent}
+				placeholder="Select agent"
+				searchPlaceholder="Search agents…"
+				emptyText="No agent found."
+				disabled={submitting}
+				required
+				invalid={errorFor('agent_id') !== undefined}
+				errors={[{ message: errorFor('agent_id') }]}
+			/>
+						</div>
 					{/if}
 
 					{#if currentStep === 1}
@@ -1811,6 +1889,8 @@
 										<span>{agentName === '' ? 'No agent' : agentName}</span>
 										<span aria-hidden="true">·</span>
 										<span>{scheduledLabel}</span>
+										<span aria-hidden="true">·</span>
+										<span>{bookingType === '' ? 'Type not set' : bookingTypeLabels[bookingType as keyof typeof bookingTypeLabels] ?? bookingType}</span>
 									</p>
 									<p
 										class="mt-3 flex items-center gap-1.5 text-xs font-medium {allRequiredComplete

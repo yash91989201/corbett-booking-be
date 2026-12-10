@@ -19,10 +19,15 @@ export function createBookingSchemas(context: BookingSchemaContext) {
 			message: 'Choose a valid date and time.'
 		});
 
+	const bookingType = context.requireBookingType
+		? z.enum(['indian', 'foreigner'], { message: 'Choose a booking type.' })
+		: z.string();
+
 	const bookingStep = z.object({
 		name: bookingName,
 		agent_id: requiredText('Select an agent.'),
-		scheduled_at: scheduledAt
+		scheduled_at: scheduledAt,
+		booking_type: bookingType
 	});
 
 	const bookingGate = z.object({
@@ -30,7 +35,8 @@ export function createBookingSchemas(context: BookingSchemaContext) {
 		agent_id: requiredText('Select an agent.'),
 		scheduled_at: z.string().refine((value) => value.trim() !== '', {
 			message: 'Set both the date and time.'
-		})
+		}),
+		booking_type: bookingType
 	});
 
 	const { stayGate, stayShape, stayStep, refineStay } = createStaySchemas(context);
@@ -64,6 +70,7 @@ export function createBookingSchemas(context: BookingSchemaContext) {
 			name: bookingName,
 			agent_id: requiredText('Select an agent.'),
 			scheduled_at: scheduledAt,
+			booking_type: bookingType,
 			...stayShape,
 			passengers: passengersArray,
 			settings: settingsSchema

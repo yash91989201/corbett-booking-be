@@ -1,6 +1,7 @@
 // Labels and small helpers shared by the booking screens.
 import type {
 	BookingStatus,
+	BookingType,
 	Gender,
 	IDType,
 	PaxCategory,
@@ -15,6 +16,11 @@ export const bookingStatusLabels: Record<BookingStatus, string> = {
 	BOOKING: 'Booking',
 	FAILED: 'Failed',
 	PERMIT: 'Permit'
+};
+
+export const bookingTypeLabels: Record<BookingType, string> = {
+	indian: 'Indian',
+	foreigner: 'Foreigner'
 };
 
 export const paxCategoryLabels: Record<PaxCategory, string> = {

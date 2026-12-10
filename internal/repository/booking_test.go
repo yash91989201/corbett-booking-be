@@ -30,12 +30,14 @@ func newBooking(id string, agentID *string, adminID string, scheduledAt time.Tim
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	payment := string(model.PaymentTypeUPI)
 	settings := model.BookingSettings{PaymentType: &payment}
+	bookingType := model.BookingTypeIndian
 	booking := &model.Booking{
 		ID:               id,
 		Name:             "Booking " + id,
 		AgentID:          agentID,
 		CreatedByAdminID: adminID,
 		Status:           model.BookingStatusCreated,
+		BookingType:      &bookingType,
 		ScheduledAt:      scheduledAt,
 		Settings:         settings,
 		ConfigRevision:   1,
@@ -90,6 +92,9 @@ func TestBookingRepositoryCreateAndDetail(t *testing.T) {
 	if !booking.ScheduledAt.Equal(scheduled) || booking.Status != model.BookingStatusCreated || booking.ConfigRevision != 1 {
 		t.Fatalf("booking timing/status = %#v", booking)
 	}
+	if booking.BookingType == nil || *booking.BookingType != model.BookingTypeIndian {
+		t.Fatalf("booking type = %#v, want indian", booking.BookingType)
+	}
 	if booking.Settings.PaymentType == nil || *booking.Settings.PaymentType != string(model.PaymentTypeUPI) {
 		t.Fatalf("settings = %#v", booking.Settings)
 	}
@@ -107,6 +112,9 @@ func TestBookingRepositoryCreateAndDetail(t *testing.T) {
 	page, more, err := repo.List(nil, nil, 25)
 	if err != nil || more || len(page) != 1 || page[0].ID != "detail-booking" || page[0].ConfigRevision != 1 {
 		t.Fatalf("admin List() = %#v, more=%t, err=%v", page, more, err)
+	}
+	if len(page) != 1 || page[0].BookingType == nil || *page[0].BookingType != model.BookingTypeIndian {
+		t.Fatalf("list booking type = %#v, want indian", page[0].BookingType)
 	}
 	agentPage, _, err := repo.List(&agent.ID, nil, 25)
 	if err != nil || len(agentPage) != 1 {
@@ -168,8 +176,9 @@ func TestBookingRepositoryUpdatePreservesIdentityAndRevision(t *testing.T) {
 		CheckOut:  time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC),
 		RoomCount: 3, StayName: "New Stay", RoomName: "Room 9",
 	}
+	foreigner := model.BookingTypeForeigner
 	booking, gotDetails, gotPassengers, err := repo.Update("update-booking", repository.BookingPatch{
-		ExpectedRevision: 1, Name: &name, ScheduledAt: &newScheduled, Settings: &settings,
+		ExpectedRevision: 1, Name: &name, BookingType: &foreigner, ScheduledAt: &newScheduled, Settings: &settings,
 		Details: details, Passengers: &passengers,
 	})
 	if err != nil {
@@ -177,6 +186,9 @@ func TestBookingRepositoryUpdatePreservesIdentityAndRevision(t *testing.T) {
 	}
 	if booking.Name != name || booking.ConfigRevision != 2 || !booking.ScheduledAt.Equal(newScheduled) {
 		t.Fatalf("booking = %#v", booking)
+	}
+	if booking.BookingType == nil || *booking.BookingType != model.BookingTypeForeigner {
+		t.Fatalf("updated booking type = %#v, want foreigner", booking.BookingType)
 	}
 	if gotDetails.RoomCount != 3 || gotDetails.StayName != "New Stay" {
 		t.Fatalf("details = %#v", gotDetails)
@@ -208,6 +220,9 @@ func TestBookingRepositoryUpdatePreservesIdentityAndRevision(t *testing.T) {
 	}
 	if reassigned.AgentID == nil || *reassigned.AgentID != other.ID || reassigned.AgentFeedback != nil || reassigned.ConfigRevision != 3 {
 		t.Fatalf("reassigned = %#v", reassigned)
+	}
+	if reassigned.BookingType == nil || *reassigned.BookingType != model.BookingTypeForeigner {
+		t.Fatalf("booking type after nil patch = %#v, want preserved foreigner", reassigned.BookingType)
 	}
 	if err := repo.SetFeedback("update-booking", agent.ID, new("late feedback")); !errors.Is(err, repository.ErrBookingNotFound) {
 		t.Fatalf("former agent feedback error = %v, want ErrBookingNotFound", err)
@@ -479,5 +494,35 @@ func TestBookingRepositoryWhatsAppFallbackAndOverrides(t *testing.T) {
 	}
 	if got.Settings.WhatsAppNumber == nil || *got.Settings.WhatsAppNumber != override {
 		t.Fatalf("override after agent deletion = %#v", got.Settings)
+	}
+}
+
+func TestBookingRepositoryLegacyBookingTypeIsNull(t *testing.T) {
+	database := testutil.NewDatabase(t)
+	admin, agent, _ := seedBookingAccounts(t, database)
+	repo := repository.NewBookingRepository(database)
+	booking, details, passengers := newBooking("legacy-type-booking", &agent.ID, admin.ID, time.Now().UTC())
+	booking.BookingType = nil
+	if err := repo.Create(booking, details, passengers); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	got, _, _, err := repo.Detail("legacy-type-booking")
+	if err != nil {
+		t.Fatalf("Detail() error = %v", err)
+	}
+	if got.BookingType != nil {
+		t.Fatalf("legacy booking type = %#v, want nil", got.BookingType)
+	}
+	page, _, err := repo.List(nil, nil, 25)
+	if err != nil || len(page) != 1 || page[0].BookingType != nil {
+		t.Fatalf("legacy List() = %#v, err=%v, want nil booking type", page, err)
+	}
+	name := "Renamed legacy"
+	updated, _, _, err := repo.Update("legacy-type-booking", repository.BookingPatch{ExpectedRevision: 1, Name: &name})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.BookingType != nil || updated.ConfigRevision != 2 {
+		t.Fatalf("legacy after nil patch = %#v, want nil type at revision 2", updated)
 	}
 }

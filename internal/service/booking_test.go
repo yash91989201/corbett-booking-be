@@ -37,7 +37,7 @@ func (f *bookingFixture) List(agent *string, c *repository.BookingCursor, limit 
 	if f.b == nil || (agent != nil && (f.b.AgentID == nil || *f.b.AgentID != *agent)) {
 		return nil, false, nil
 	}
-	return []repository.BookingListRow{{ID: f.b.ID, ConfigRevision: f.b.ConfigRevision}}, false, nil
+	return []repository.BookingListRow{{ID: f.b.ID, BookingType: f.b.BookingType, ConfigRevision: f.b.ConfigRevision}}, false, nil
 }
 func (f *bookingFixture) Update(id string, p repository.BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
 	f.lastPatch = p
@@ -50,6 +50,9 @@ func (f *bookingFixture) Update(id string, p repository.BookingPatch) (*model.Bo
 	if p.AgentID != nil {
 		f.b.AgentID = p.AgentID
 		f.b.AgentFeedback = nil
+	}
+	if p.BookingType != nil {
+		f.b.BookingType = p.BookingType
 	}
 	f.b.ConfigRevision++
 	return f.Detail(id)
@@ -74,7 +77,7 @@ func TestBookingServiceAssignmentAndIdentity(t *testing.T) {
 	f := &bookingFixture{}
 	s := NewBookingService(f, cipher)
 	one, zero := 1, 0
-	input := CreateBookingInput{Name: "Trip", AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z", Details: StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayName: "Stay", RoomName: "Room"}, Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "TEST123"}}, PaxCount: PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero}}
+	input := CreateBookingInput{Name: "Trip", BookingType: "indian", AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z", Details: StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayName: "Stay", RoomName: "Room"}, Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "TEST123"}}, PaxCount: PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero}}
 	// The override is persisted; the service no longer reads staff accounts.
 	number := "+919999999999"
 	input.Settings.WhatsAppNumber = &number
@@ -178,5 +181,113 @@ func TestBookingServiceWhatsAppFallback(t *testing.T) {
 	detail, err = s.Detail(admin, booking.ID)
 	if err != nil || detail.Booking.Settings.WhatsAppNumber != nil {
 		t.Fatalf("deleted assignment detail = %#v, %v", detail, err)
+	}
+}
+
+func TestBookingServiceBookingType(t *testing.T) {
+	adminRole, agentRole := model.RoleAdmin, model.RoleAgent
+	admin := &model.User{ID: "admin", Role: &adminRole}
+	agent := &model.User{ID: "agent", Role: &agentRole}
+	one, zero := 1, 0
+	newInput := func(bookingType string) CreateBookingInput {
+		return CreateBookingInput{
+			Name: "Trip", BookingType: bookingType, AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
+			Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayName: "Stay", RoomName: "Room"},
+			Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT"}},
+			PaxCount:   PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero},
+		}
+	}
+	assertFieldError := func(err error) {
+		t.Helper()
+		var fields BookingFieldErrors
+		if !errors.As(err, &fields) || fields["booking_type"] == "" {
+			t.Fatalf("error = %v, want booking_type field error", err)
+		}
+	}
+
+	for _, value := range []string{"", "INDIAN"} {
+		f := &bookingFixture{}
+		s := NewBookingService(f, nil)
+		_, err := s.Create(admin, newInput(value))
+		assertFieldError(err)
+		if f.b != nil {
+			t.Fatalf("invalid create %q stored a booking: %#v", value, f.b)
+		}
+	}
+
+	// A foreigner booking type is independent of an Indian passenger roster.
+	f := &bookingFixture{}
+	s := NewBookingService(f, nil)
+	detail, err := s.Create(admin, newInput("foreigner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Booking.BookingType == nil || *detail.Booking.BookingType != model.BookingTypeForeigner {
+		t.Fatalf("created booking type = %#v, want foreigner", detail.Booking.BookingType)
+	}
+	if detail.PaxCount.Indian != 1 {
+		t.Fatalf("pax_count.indian = %d, want 1", detail.PaxCount.Indian)
+	}
+	id := detail.Booking.ID
+
+	// Explicit empty (null-equivalent) on update is rejected without a revision bump.
+	empty := ""
+	_, err = s.Update(admin, id, UpdateBookingInput{ExpectedRevision: 1, BookingType: &empty})
+	assertFieldError(err)
+	if f.b.ConfigRevision != 1 {
+		t.Fatalf("revision after rejected update = %d, want 1", f.b.ConfigRevision)
+	}
+
+	// A nil update preserves the stored type.
+	name := "Renamed"
+	updated, err := s.Update(admin, id, UpdateBookingInput{ExpectedRevision: 1, Name: &name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Booking.BookingType == nil || *updated.Booking.BookingType != model.BookingTypeForeigner {
+		t.Fatalf("booking type after nil update = %#v, want preserved foreigner", updated.Booking.BookingType)
+	}
+	for _, change := range f.lastPatch.Changes {
+		if change.Field == "booking_type" {
+			t.Fatalf("nil update recorded a booking_type change: %+v", f.lastPatch.Changes)
+		}
+	}
+
+	// Changing the type is a revisioned, attributed update.
+	indian := "indian"
+	updated, err = s.Update(admin, id, UpdateBookingInput{ExpectedRevision: 2, BookingType: &indian})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Booking.BookingType == nil || *updated.Booking.BookingType != model.BookingTypeIndian || updated.Booking.ConfigRevision != 3 {
+		t.Fatalf("booking type after update = %#v revision %d, want indian revision 3", updated.Booking.BookingType, updated.Booking.ConfigRevision)
+	}
+	found := false
+	for _, change := range f.lastPatch.Changes {
+		if change.Field == "booking_type" && change.Operation == "update" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("changes = %+v, want a booking_type update", f.lastPatch.Changes)
+	}
+
+	// A legacy booking with no stored type stays unset on a nil update.
+	legacy := &bookingFixture{}
+	legacyService := NewBookingService(legacy, nil)
+	legacyBooking := &model.Booking{
+		ID: "legacy-booking", Name: "Legacy", AgentID: &agent.ID, CreatedByAdminID: admin.ID,
+		Status: model.BookingStatusCreated, ConfigRevision: 1, ScheduledAt: time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC),
+	}
+	if err := legacy.Create(legacyBooking, &model.BookingDetails{BookingID: legacyBooking.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	legacyName := "Renamed legacy"
+	legacyDetail, err := legacyService.Update(admin, legacyBooking.ID, UpdateBookingInput{ExpectedRevision: 1, Name: &legacyName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacyDetail.Booking.BookingType != nil || legacy.b.BookingType != nil {
+		t.Fatalf("legacy booking type = %#v / %#v, want nil", legacyDetail.Booking.BookingType, legacy.b.BookingType)
 	}
 }

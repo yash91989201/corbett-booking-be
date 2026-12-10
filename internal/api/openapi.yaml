@@ -1477,10 +1477,13 @@ components:
     CreateBookingRequest:
       type: object
       additionalProperties: false
-      required: [name, agent_id, scheduled_at, settings, details, pax_count, passengers]
+      required: [name, booking_type, agent_id, scheduled_at, settings, details, pax_count, passengers]
       properties:
         name:
           type: string
+        booking_type:
+          type: string
+          enum: [indian, foreigner]
         agent_id:
           type: string
           description: ID of an existing agent.
@@ -1513,6 +1516,10 @@ components:
           minimum: 1
         name:
           type: string
+        booking_type:
+          type: string
+          enum: [indian, foreigner]
+          description: Omitted preserves the stored value; explicit null is rejected.
         agent_id:
           type: string
         scheduled_at:
@@ -1533,7 +1540,7 @@ components:
             $ref: '#/components/schemas/PassengerInput'
     BookingSummary:
       type: object
-      required: [id, name, agent_id, status, scheduled_at]
+      required: [id, name, agent_id, status, booking_type, scheduled_at]
       properties:
         id:
           type: string
@@ -1544,6 +1551,9 @@ components:
         status:
           type: string
           enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+        booking_type:
+          type: [string, 'null']
+          enum: [indian, foreigner, null]
         scheduled_at:
           type: string
           format: date-time
@@ -1564,7 +1574,7 @@ components:
           description: Opaque cursor for the next page, or null when there is no next page.
     BookingDetail:
       type: object
-      required: [id, name, agent_id, status, scheduled_at, settings, details, pax_count, passengers, agent_feedback, config_revision, created_at, updated_at]
+      required: [id, name, agent_id, status, booking_type, scheduled_at, settings, details, pax_count, passengers, agent_feedback, config_revision, created_at, updated_at]
       properties:
         id:
           type: string
@@ -1575,6 +1585,9 @@ components:
         status:
           type: string
           enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+        booking_type:
+          type: [string, 'null']
+          enum: [indian, foreigner, null]
         scheduled_at:
           type: string
           format: date-time

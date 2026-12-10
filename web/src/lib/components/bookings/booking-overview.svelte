@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import {
+		bookingTypeLabels,
 		genderLabels,
 		idTypeLabels,
 		paxCategoryLabels,
@@ -168,6 +169,10 @@
 			</Card.Header>
 			<Card.Content>
 				<dl class="space-y-4">
+					<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+						<dt class="text-xs text-muted-foreground">Booking type</dt>
+						<dd class="text-sm font-medium">{booking.booking_type ? bookingTypeLabels[booking.booking_type] : 'Not set'}</dd>
+					</div>
 					<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
 						<dt class="text-xs text-muted-foreground">Scheduled</dt>
 						<dd class="text-sm font-medium tabular-nums">

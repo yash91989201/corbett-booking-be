@@ -121,6 +121,14 @@ func ValidateBookingName(value string) (string, BookingFieldErrors) {
 	return trimmed, nil
 }
 
+func ValidateBookingType(value string) (model.BookingType, BookingFieldErrors) {
+	switch model.BookingType(value) {
+	case model.BookingTypeIndian, model.BookingTypeForeigner:
+		return model.BookingType(value), nil
+	}
+	return "", BookingFieldErrors{"booking_type": "booking_type must be indian or foreigner"}
+}
+
 func ValidateStay(input StayInput) (model.BookingDetails, BookingFieldErrors) {
 	errs := make(BookingFieldErrors)
 	var out model.BookingDetails

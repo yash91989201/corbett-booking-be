@@ -1,7 +1,8 @@
 export const FIELD_ORDER = [
 	'name',
-	'agent_id',
+	'booking_type',
 	'scheduled_at',
+	'agent_id',
 	'check_in',
 	'check_out',
 	'room_count',

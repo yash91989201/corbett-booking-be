@@ -38,6 +38,7 @@ type bookingWrite struct {
 	Details          *service.StayInput      `json:"details"`
 	Passengers       *[]passengerInput       `json:"passengers"`
 	PaxCount         *service.PaxCountsInput `json:"pax_count"`
+	BookingType      json.RawMessage         `json:"booking_type"`
 }
 
 func (v bookingWrite) roster() ([]service.PassengerInput, service.BookingFieldErrors) {
@@ -64,6 +65,17 @@ func (v bookingWrite) roster() ([]service.PassengerInput, service.BookingFieldEr
 		p[i] = service.PassengerInput{ID: x.ID, Name: x.Name, Gender: x.Gender, Age: age, PaxCategory: x.PaxCategory, TouristType: x.TouristType, Nationality: x.Nationality, IDType: x.IDType, IDValue: id}
 	}
 	return p, errs
+}
+
+func (v bookingWrite) bookingType() (string, bool) {
+	if v.BookingType == nil {
+		return "", false
+	}
+	var value string
+	if err := json.Unmarshal(v.BookingType, &value); err != nil {
+		return "", true
+	}
+	return value, true
 }
 
 type bookingDetails struct {
@@ -159,7 +171,8 @@ func (h *BookingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ValidationError(w, errs)
 		return
 	}
-	d, e := h.bookings.Create(ctxkeys.User(r.Context()), service.CreateBookingInput{Name: *v.Name, AgentID: *v.AgentID, ScheduledAt: *v.ScheduledAt, Settings: *v.Settings, Details: *v.Details, PaxCount: *v.PaxCount, Passengers: p})
+	bookingType, _ := v.bookingType()
+	d, e := h.bookings.Create(ctxkeys.User(r.Context()), service.CreateBookingInput{Name: *v.Name, AgentID: *v.AgentID, BookingType: bookingType, ScheduledAt: *v.ScheduledAt, Settings: *v.Settings, Details: *v.Details, PaxCount: *v.PaxCount, Passengers: p})
 	if e != nil {
 		ServiceError(w, e)
 		return
@@ -187,7 +200,11 @@ func (h *BookingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if v.Passengers != nil {
 		pp = &p
 	}
-	d, e := h.bookings.Update(ctxkeys.User(r.Context()), r.PathValue("id"), service.UpdateBookingInput{ExpectedRevision: revision, Name: v.Name, AgentID: v.AgentID, ScheduledAt: v.ScheduledAt, Settings: v.Settings, Details: v.Details, Passengers: pp, PaxCount: v.PaxCount})
+	var bookingType *string
+	if value, present := v.bookingType(); present {
+		bookingType = &value
+	}
+	d, e := h.bookings.Update(ctxkeys.User(r.Context()), r.PathValue("id"), service.UpdateBookingInput{ExpectedRevision: revision, Name: v.Name, AgentID: v.AgentID, BookingType: bookingType, ScheduledAt: v.ScheduledAt, Settings: v.Settings, Details: v.Details, Passengers: pp, PaxCount: v.PaxCount})
 	if e != nil {
 		ServiceError(w, e)
 		return

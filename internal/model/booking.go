@@ -43,6 +43,13 @@ const (
 	PaxCategoryChildren      PaxCategory = "children"
 )
 
+type BookingType string
+
+const (
+	BookingTypeIndian    BookingType = "indian"
+	BookingTypeForeigner BookingType = "foreigner"
+)
+
 type IDType string
 
 const (
@@ -69,6 +76,7 @@ type Booking struct {
 	AgentWhatsAppNumber *string         `db:"agent_whatsapp_number" json:"-"`
 	CreatedByAdminID    string          `db:"created_by_admin_id" json:"-"`
 	Status              BookingStatus   `db:"status" json:"status"`
+	BookingType         *BookingType    `db:"booking_type" json:"booking_type"`
 	ScheduledAt         time.Time       `db:"scheduled_at" json:"scheduled_at"`
 	Settings            BookingSettings `db:"settings" json:"settings"`
 	AgentFeedback       *string         `db:"agent_feedback" json:"agent_feedback"`

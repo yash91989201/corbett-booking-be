@@ -44,6 +44,7 @@ func (s *BookingService) UseRunRecords(runs repository.BookingRunRepository) {
 
 type CreateBookingInput struct {
 	Name        string           `json:"name"`
+	BookingType string           `json:"booking_type"`
 	AgentID     string           `json:"agent_id"`
 	ScheduledAt string           `json:"scheduled_at"`
 	Settings    SettingsInput    `json:"settings"`
@@ -54,6 +55,7 @@ type CreateBookingInput struct {
 type UpdateBookingInput struct {
 	ExpectedRevision int64             `json:"expected_revision"`
 	Name             *string           `json:"name"`
+	BookingType      *string           `json:"booking_type"`
 	AgentID          *string           `json:"agent_id"`
 	ScheduledAt      *string           `json:"scheduled_at"`
 	Settings         *SettingsInput    `json:"settings"`
@@ -72,6 +74,7 @@ type BookingSummary struct {
 	Name           string              `json:"name"`
 	AgentID        *string             `json:"agent_id"`
 	Status         model.BookingStatus `json:"status"`
+	BookingType    *model.BookingType  `json:"booking_type"`
 	ScheduledAt    time.Time           `json:"scheduled_at"`
 	ConfigRevision *int64              `json:"config_revision,omitempty"`
 }
@@ -119,6 +122,8 @@ func (s *BookingService) Create(u *model.User, in CreateBookingInput) (*BookingD
 		return nil, err
 	}
 	name, e := ValidateBookingName(in.Name)
+	bookingType, e2 := ValidateBookingType(in.BookingType)
+	e = MergeBookingFieldErrors(e, e2)
 	at, e2 := ParseScheduledAt(in.ScheduledAt)
 	e = MergeBookingFieldErrors(e, e2)
 	settings, e2 := ValidateSettings(in.Settings, at)
@@ -140,7 +145,7 @@ func (s *BookingService) Create(u *model.User, in CreateBookingInput) (*BookingD
 	}
 	now := time.Now().UTC()
 	agent := in.AgentID
-	b := &model.Booking{ID: id, Name: name, AgentID: &agent, CreatedByAdminID: u.ID, Status: model.BookingStatusCreated, ScheduledAt: at, Settings: settings, ConfigRevision: 1, CreatedAt: now, UpdatedAt: now}
+	b := &model.Booking{ID: id, Name: name, AgentID: &agent, BookingType: &bookingType, CreatedByAdminID: u.ID, Status: model.BookingStatusCreated, ScheduledAt: at, Settings: settings, ConfigRevision: 1, CreatedAt: now, UpdatedAt: now}
 	details.BookingID = id
 	if err = s.bookings.Create(b, &details, passengers); err != nil {
 		return nil, err
@@ -179,7 +184,7 @@ func (s *BookingService) List(u *model.User, cursor string, limit int) (*Booking
 	}
 	out := &BookingPage{Bookings: make([]BookingSummary, 0, len(rows))}
 	for _, r := range rows {
-		item := BookingSummary{ID: r.ID, Name: r.Name, AgentID: r.AgentID, Status: r.Status, ScheduledAt: r.ScheduledAt.UTC()}
+		item := BookingSummary{ID: r.ID, Name: r.Name, AgentID: r.AgentID, Status: r.Status, BookingType: r.BookingType, ScheduledAt: r.ScheduledAt.UTC()}
 		if agent == nil {
 			rev := r.ConfigRevision
 			item.ConfigRevision = &rev
@@ -373,6 +378,11 @@ func (s *BookingService) Update(u *model.User, id string, in UpdateBookingInput)
 		}
 		patch.AgentID = in.AgentID
 	}
+	if in.BookingType != nil {
+		v, e := ValidateBookingType(*in.BookingType)
+		errs = MergeBookingFieldErrors(errs, e)
+		patch.BookingType = &v
+	}
 	at := b.ScheduledAt
 	if in.ScheduledAt != nil {
 		v, e := ParseScheduledAt(*in.ScheduledAt)
@@ -493,6 +503,9 @@ func (s *BookingService) updateChanges(bookingID string, current *model.Booking,
 	}
 	if patch.Name != nil && *patch.Name != current.Name {
 		add("name", "update")
+	}
+	if patch.BookingType != nil && (current.BookingType == nil || *current.BookingType != *patch.BookingType) {
+		add("booking_type", "update")
 	}
 	if patch.AgentID != nil && (current.AgentID == nil || *current.AgentID != *patch.AgentID) {
 		add("agent_id", "update")

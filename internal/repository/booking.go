@@ -30,6 +30,7 @@ type BookingListRow struct {
 	Name           string              `db:"name"`
 	AgentID        *string             `db:"agent_id"`
 	Status         model.BookingStatus `db:"status"`
+	BookingType    *model.BookingType  `db:"booking_type"`
 	ScheduledAt    time.Time           `db:"scheduled_at"`
 	ConfigRevision int64               `db:"config_revision"`
 	CreatedAt      time.Time           `db:"created_at"`
@@ -40,6 +41,7 @@ type BookingListRow struct {
 type BookingPatch struct {
 	ExpectedRevision int64
 	Name             *string
+	BookingType      *model.BookingType
 	AgentID          *string
 	ScheduledAt      *time.Time
 	Settings         *model.BookingSettings
@@ -68,7 +70,7 @@ func NewBookingRepository(db *sqlx.DB) BookingRepository {
 	return &bookingRepository{db: db}
 }
 
-const bookingColumns = `id, name, agent_id, created_by_admin_id, status, scheduled_at,
+const bookingColumns = `id, name, agent_id, created_by_admin_id, status, booking_type, scheduled_at,
 	settings, agent_feedback, config_revision, created_at, updated_at`
 
 const bookingDetailColumns = bookingColumns + `,
@@ -95,11 +97,11 @@ func (r *bookingRepository) Create(booking *model.Booking, details *model.Bookin
 	}
 	if _, err := tx.Exec(`
 		INSERT INTO bookings (
-			id, name, agent_id, created_by_admin_id, status, scheduled_at,
+			id, name, agent_id, created_by_admin_id, status, booking_type, scheduled_at,
 			settings, agent_feedback, config_revision, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`, booking.ID, booking.Name, booking.AgentID, booking.CreatedByAdminID, booking.Status,
-		booking.ScheduledAt, booking.Settings, booking.AgentFeedback, booking.ConfigRevision,
+		booking.BookingType, booking.ScheduledAt, booking.Settings, booking.AgentFeedback, booking.ConfigRevision,
 		booking.CreatedAt, booking.UpdatedAt); err != nil {
 		return err
 	}
@@ -140,7 +142,7 @@ func (r *bookingRepository) List(agentID *string, after *BookingCursor, limit in
 	if limit > 100 {
 		limit = 100
 	}
-	query := `SELECT id, name, agent_id, status, scheduled_at, config_revision, created_at
+	query := `SELECT id, name, agent_id, status, booking_type, scheduled_at, config_revision, created_at
 		FROM bookings`
 	args := []any{}
 	conditions := []string{}
@@ -223,6 +225,9 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 	if patch.AgentID != nil {
 		current.AgentID = patch.AgentID
 	}
+	if patch.BookingType != nil {
+		current.BookingType = patch.BookingType
+	}
 	if patch.ScheduledAt != nil {
 		current.ScheduledAt = *patch.ScheduledAt
 	}
@@ -238,10 +243,10 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 	if _, err := tx.Exec(`
 		UPDATE bookings
 		SET name = $2, agent_id = $3, scheduled_at = $4, settings = $5,
-			agent_feedback = $6, config_revision = $7, updated_at = $8
+			agent_feedback = $6, config_revision = $7, updated_at = $8, booking_type = $9
 		WHERE id = $1
 	`, current.ID, current.Name, current.AgentID, current.ScheduledAt, current.Settings,
-		current.AgentFeedback, current.ConfigRevision, current.UpdatedAt); err != nil {
+		current.AgentFeedback, current.ConfigRevision, current.UpdatedAt, current.BookingType); err != nil {
 		return nil, nil, nil, err
 	}
 	if patch.Details != nil {

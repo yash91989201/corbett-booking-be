@@ -314,3 +314,18 @@ func TestBookingPaxCounts(t *testing.T) {
 		t.Fatalf("counts wrong: %+v", got)
 	}
 }
+
+func TestValidateBookingType(t *testing.T) {
+	for _, value := range []string{"indian", "foreigner"} {
+		got, errs := ValidateBookingType(value)
+		if len(errs) != 0 || got != model.BookingType(value) {
+			t.Fatalf("ValidateBookingType(%q) = %q, %v, want no error", value, got, errs)
+		}
+	}
+	for _, value := range []string{"", "INDIAN", "Indian", "other", " indian"} {
+		got, errs := ValidateBookingType(value)
+		if got != "" || errs["booking_type"] == "" {
+			t.Fatalf("ValidateBookingType(%q) = %q, %v, want booking_type error", value, got, errs)
+		}
+	}
+}

@@ -22,7 +22,7 @@ type createdBookingResult struct {
 }
 
 func bookingBody(agentID string) string {
-	return fmt.Sprintf(`{"name":"Trip","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_name":"Stay","room_name":"Room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"1234"}]}`, agentID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_name":"Stay","room_name":"Room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"1234"}]}`, agentID)
 }
 
 func createBooking(t *testing.T, e *apiEnvironment, cookie, agentID string) createdBookingResult {
@@ -327,7 +327,7 @@ func TestBookingHTTPSummaryRedaction(t *testing.T) {
 			if err := json.Unmarshal(listed.Body.Bytes(), &page); err != nil {
 				t.Fatalf("decode list: %v", err)
 			}
-			want := map[string]bool{"id": true, "name": true, "agent_id": true, "status": true, "scheduled_at": true}
+			want := map[string]bool{"id": true, "name": true, "agent_id": true, "status": true, "booking_type": true, "scheduled_at": true}
 			if caller.admin {
 				want["config_revision"] = true
 			}
@@ -355,5 +355,90 @@ func TestBookingHTTPSummaryRedaction(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBookingHTTPBookingType(t *testing.T) {
+	e := newAPIEnvironment(t)
+	admin := seedStaff(t, e, "type-admin", "type-admin@example.com", model.RoleAdmin, testPassword, nil)
+	agent := seedStaff(t, e, "type-agent", "type-agent@example.com", model.RoleAgent, testPassword, nil)
+	ac := e.signIn(t, admin.ID)
+	gc := e.signIn(t, agent.ID)
+
+	type bookingTypeDetail struct {
+		Booking struct {
+			ID          string  `json:"id"`
+			BookingType *string `json:"booking_type"`
+			Revision    int64   `json:"config_revision"`
+			PaxCount    struct {
+				Indian int `json:"indian"`
+			} `json:"pax_count"`
+		} `json:"booking"`
+	}
+	body := bookingBody(agent.ID)
+
+	missing := strings.Replace(body, `"booking_type":"indian",`, "", 1)
+	detail := expectError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: missing}), http.StatusUnprocessableEntity, "validation_failed")
+	if detail.Fields["booking_type"] == "" {
+		t.Fatalf("missing booking_type fields = %v, want booking_type", detail.Fields)
+	}
+	invalid := strings.Replace(body, `"booking_type":"indian"`, `"booking_type":"INDIAN"`, 1)
+	detail = expectError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: invalid}), http.StatusUnprocessableEntity, "validation_failed")
+	if detail.Fields["booking_type"] == "" {
+		t.Fatalf("invalid booking_type fields = %v, want booking_type", detail.Fields)
+	}
+
+	// A foreigner booking type is independent of the Indian passenger roster.
+	foreignerBody := strings.Replace(body, `"booking_type":"indian"`, `"booking_type":"foreigner"`, 1)
+	created := e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: foreignerBody})
+	expectStatus(t, created, http.StatusCreated)
+	createdDetail := decodeBody[bookingTypeDetail](t, created)
+	if createdDetail.Booking.BookingType == nil || *createdDetail.Booking.BookingType != "foreigner" {
+		t.Fatalf("created booking_type = %v, want foreigner: %s", createdDetail.Booking.BookingType, created.Body.String())
+	}
+	if createdDetail.Booking.PaxCount.Indian != 1 {
+		t.Fatalf("pax_count.indian = %d, want 1", createdDetail.Booking.PaxCount.Indian)
+	}
+
+	// A legacy booking has no stored type; a name-only patch leaves it null.
+	if _, err := e.database.Exec(`INSERT INTO bookings (id, name, agent_id, created_by_admin_id, scheduled_at)
+		VALUES ('legacy-type-booking', 'Legacy', $1, $2, '2030-01-01T10:00:00Z')`, agent.ID, admin.ID); err != nil {
+		t.Fatalf("insert legacy booking: %v", err)
+	}
+	if _, err := e.database.Exec(`INSERT INTO booking_details (booking_id, check_in, check_out, room_count, stay_name, room_name)
+		VALUES ('legacy-type-booking', '2030-01-02', '2030-01-03', 1, 'Stay', 'Room')`); err != nil {
+		t.Fatalf("insert legacy details: %v", err)
+	}
+	legacyPath := "/api/v1/bookings/legacy-type-booking"
+	renamed := e.send(t, apiRequest{method: http.MethodPatch, path: legacyPath, cookie: ac, body: `{"expected_revision":1,"name":"Legacy Renamed"}`})
+	expectStatus(t, renamed, http.StatusOK)
+	if got := decodeBody[bookingTypeDetail](t, renamed); got.Booking.BookingType != nil {
+		t.Fatalf("legacy booking_type after patch = %v, want null: %s", got.Booking.BookingType, renamed.Body.String())
+	}
+
+	// Changing the type on an Indian booking is revisioned and attributed.
+	indianBooking := createBooking(t, e, ac, agent.ID)
+	path := "/api/v1/bookings/" + indianBooking.Booking.ID
+	detail = expectError(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: `{"expected_revision":1,"booking_type":null}`}), http.StatusUnprocessableEntity, "validation_failed")
+	if detail.Fields["booking_type"] == "" {
+		t.Fatalf("null booking_type fields = %v, want booking_type", detail.Fields)
+	}
+	patched := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: `{"expected_revision":1,"booking_type":"foreigner"}`})
+	expectStatus(t, patched, http.StatusOK)
+	if got := decodeBody[bookingTypeDetail](t, patched); got.Booking.BookingType == nil || *got.Booking.BookingType != "foreigner" || got.Booking.Revision != 2 {
+		t.Fatalf("patched booking = %+v, want foreigner at revision 2", got.Booking)
+	}
+	page := decodeChangePage(t, getChangeHistory(t, e, ac, indianBooking.Booking.ID, ""))
+	entries := changeEntriesForField(page, "booking_type")
+	if len(entries) != 1 || entries[0].Operation != "update" {
+		t.Fatalf("booking_type changes = %+v, want one update", entries)
+	}
+
+	// Agents cannot change the type, and the stored value is kept.
+	expectError(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: gc, body: `{"expected_revision":2,"booking_type":"indian"}`}), http.StatusForbidden, "forbidden")
+	after := e.send(t, apiRequest{method: http.MethodGet, path: path, cookie: gc})
+	expectStatus(t, after, http.StatusOK)
+	if got := decodeBody[bookingTypeDetail](t, after); got.Booking.BookingType == nil || *got.Booking.BookingType != "foreigner" {
+		t.Fatalf("booking_type after agent patch = %v, want foreigner", got.Booking.BookingType)
 	}
 }
