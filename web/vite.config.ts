@@ -26,6 +26,8 @@ export default defineConfig(({ mode }) => {
 			})
 		],
 		server: {
+			// Bind every interface so a phone on the tailnet can reach the dev app.
+			host: true,
 			proxy: {
 				[serverPaths]: { target: GO_ORIGIN }
 			}
