@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { RangeCalendar as RangeCalendarPrimitive } from "bits-ui";
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { ArrowDownIcon } from '@hugeicons/core-free-icons';
 	import { cn, type WithoutChildrenOrChild } from "#lib/utils.js";
 
 	let {
@@ -36,7 +37,7 @@
 				aria-hidden="true"
 			>
 				{yearItems.find((item) => item.value === value)?.label || selectedYearItem?.label || value}
-				<ChevronDownIcon class={cn("size-4", className)} />
+				<HugeiconsIcon icon={ArrowDownIcon} strokeWidth={2} class={cn("size-4", className)} />
 			</span>
 		{/snippet}
 	</RangeCalendarPrimitive.YearSelect>

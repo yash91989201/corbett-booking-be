@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Pagination as PaginationPrimitive } from "bits-ui";
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { ArrowRightIcon } from '@hugeicons/core-free-icons';
 	import { cn } from "#lib/utils.js";
 	import { buttonVariants } from "../button/index.js";
 
@@ -14,13 +15,13 @@
 
 {#snippet Fallback()}
 	<span>Next</span>
-	<ChevronRightIcon class={cn("cn-rtl-flip size-4", className)} />
+	<HugeiconsIcon icon={ArrowRightIcon} strokeWidth={2} class={cn("cn-rtl-flip size-4", className)} />
 {/snippet}
 
 <PaginationPrimitive.NextButton
 	bind:ref
 	aria-label="Go to next page"
-	class={cn(buttonVariants({ variant: "ghost" }), "pr-1.5!", className)}
+	class={cn(buttonVariants({ variant: "ghost" }), "pr-2!", className)}
 	{...restProps}
 >
 	{#if children}

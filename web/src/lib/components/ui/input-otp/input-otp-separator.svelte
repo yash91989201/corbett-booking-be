@@ -1,5 +1,6 @@
 <script lang="ts">
-	import MinusIcon from '@lucide/svelte/icons/minus';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { MinusSignIcon } from '@hugeicons/core-free-icons';
 	import type { WithElementRef } from "#lib/utils.js";
 	import { cn } from "#lib/utils.js";
 	import type { HTMLAttributes } from "svelte/elements";
@@ -22,6 +23,6 @@
 	{#if children}
 		{@render children?.()}
 	{:else}
-		<MinusIcon  />
+		<HugeiconsIcon icon={MinusSignIcon} strokeWidth={2}  />
 	{/if}
 </div>

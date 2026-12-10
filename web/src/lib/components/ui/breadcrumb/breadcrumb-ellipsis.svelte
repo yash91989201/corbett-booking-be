@@ -1,5 +1,6 @@
 <script lang="ts">
-	import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { MoreHorizontalCircle01Icon } from '@hugeicons/core-free-icons';
 	import { cn, type WithElementRef, type WithoutChildren } from "#lib/utils.js";
 	import type { HTMLAttributes } from "svelte/elements";
 
@@ -18,6 +19,6 @@
 	class={cn("size-5 [&>svg]:size-4 flex items-center justify-center", className)}
 	{...restProps}
 >
-	<MoreHorizontalIcon  />
+	<HugeiconsIcon icon={MoreHorizontalCircle01Icon} strokeWidth={2}  />
 	<span class="sr-only">More</span>
 </span>

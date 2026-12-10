@@ -14,7 +14,7 @@
 	bind:this={ref}
 	data-slot="questionnaire-actions"
 	class={cn(
-		"gap-2 sm:min-h-8 grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center",
+		"gap-2 sm:min-h-9 grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center",
 		className
 	)}
 	{...restProps}

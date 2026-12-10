@@ -12,6 +12,6 @@
 <QuestionnairePrimitive.Title
 	bind:ref
 	data-slot="questionnaire-title"
-	class={cn("text-base leading-snug font-medium [&:not(:has(~[data-slot=questionnaire-description]))]:mb-4 font-heading text-pretty", className)}
+	class={cn("text-base font-semibold [&:not(:has(~[data-slot=questionnaire-description]))]:mb-5 font-heading text-pretty", className)}
 	{...restProps}
 />

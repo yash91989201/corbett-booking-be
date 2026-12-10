@@ -1,5 +1,6 @@
 <script lang="ts">
-	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
 	import { Button, type Props } from "#lib/components/ui/button/index.js";
 	import { cn } from "#lib/utils.js";
 	import { getEmblaContext } from "./context.js";
@@ -34,6 +35,6 @@
 	{...restProps}
 	bind:ref
 >
-	<ChevronLeftIcon class="cn-rtl-flip" />
+	<HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} class="cn-rtl-flip" />
 	<span class="sr-only">Previous slide</span>
 </Button>

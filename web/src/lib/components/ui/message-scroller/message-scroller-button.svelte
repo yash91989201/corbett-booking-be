@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { MessageScroller as MessageScrollerPrimitive } from "@shadcn-svelte/primitives/message-scroller";
-	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { ArrowDown02Icon } from '@hugeicons/core-free-icons';
 	import { Button } from "#lib/components/ui/button/index.js";
 	import type { ButtonSize, ButtonVariant } from "#lib/components/ui/button/index.js";
 	import { cn } from "#lib/utils.js";
@@ -41,7 +42,7 @@
 				{#if children}
 					{@render children()}
 				{:else}
-					<ArrowDownIcon  />
+					<HugeiconsIcon icon={ArrowDown02Icon} strokeWidth={2}  />
 					<span class="sr-only">
 						{direction === "end" ? "Scroll to end" : "Scroll to start"}
 					</span>

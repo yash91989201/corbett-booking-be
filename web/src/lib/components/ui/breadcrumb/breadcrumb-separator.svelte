@@ -1,5 +1,6 @@
 <script lang="ts">
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import { HugeiconsIcon } from "@hugeicons/svelte"
+	import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 	import { cn, type WithElementRef } from "#lib/utils.js";
 	import type { HTMLLiAttributes } from "svelte/elements";
 
@@ -22,6 +23,6 @@
 	{#if children}
 		{@render children?.()}
 	{:else}
-		<ChevronRightIcon class="cn-rtl-flip" />
+		<HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} class="cn-rtl-flip" />
 	{/if}
 </li>

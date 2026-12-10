@@ -21,13 +21,13 @@
 		> & { type?: InputType };
 
 	const field = useFieldContext<string>();
-	let { label, description, id = field.name, ...props }: Props = $props();
+	let { label, description, hint, id = field.name, ...props }: Props = $props();
 
 	const errorId = $derived(`${id}-error`);
 	const invalid = $derived(field.state.meta.isTouched && !field.state.meta.isValid);
 </script>
 
-<FormBase {id} {errorId} {label} {description}>
+<FormBase {id} {errorId} {label} {description} {hint}>
 	<Input
 		{...props}
 		{id}

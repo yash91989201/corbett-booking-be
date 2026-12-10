@@ -8,6 +8,7 @@
 		errorId,
 		label,
 		description,
+		hint,
 		horizontal = false,
 		controlFirst = false,
 		children
@@ -16,6 +17,7 @@
 		errorId: string;
 		label: string;
 		description?: string;
+		hint?: Snippet;
 		horizontal?: boolean;
 		controlFirst?: boolean;
 		children: Snippet;
@@ -37,7 +39,10 @@
 	{#if controlFirst}
 		{@render children()}
 		<Field.Content>
-			<Field.Label for={id}>{label}</Field.Label>
+			<div class="flex items-center gap-1">
+				<Field.Label for={id}>{label}</Field.Label>
+				{#if hint}{@render hint()}{/if}
+			</div>
 			{#if description}
 				<Field.Description>{description}</Field.Description>
 			{/if}
@@ -45,7 +50,10 @@
 		</Field.Content>
 	{:else}
 		<Field.Content>
-			<Field.Label for={id}>{label}</Field.Label>
+			<div class="flex items-center gap-1">
+				<Field.Label for={id}>{label}</Field.Label>
+				{#if hint}{@render hint()}{/if}
+			</div>
 			{#if description}
 				<Field.Description>{description}</Field.Description>
 			{/if}
