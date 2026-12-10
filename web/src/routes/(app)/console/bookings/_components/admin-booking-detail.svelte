@@ -14,13 +14,13 @@
 		PassengerSummary,
 		StaffAccount
 	} from '#lib/types.js';
-	import BookingDocuments from './booking-documents.svelte';
+	import BookingDocuments from '#lib/components/bookings/booking-documents.svelte';
 	import BookingHistory from './booking-history.svelte';
 	import BookingLogs from './booking-logs.svelte';
-	import BookingOverview from './booking-overview.svelte';
+	import BookingOverview from '#lib/components/bookings/booking-overview.svelte';
 	import BookingResult from './booking-result.svelte';
-	import BookingStatusBadge from './booking-status-badge.svelte';
-	import PassengerIdentity from './passenger-identity.svelte';
+	import BookingStatusBadge from '#lib/components/bookings/booking-status-badge.svelte';
+	import PassengerIdentity from '#lib/components/bookings/passenger-identity.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -190,9 +190,14 @@
 					<h1 class="min-w-0 break-words text-2xl font-bold tracking-tight sm:text-3xl">{booking.name}</h1>
 					<BookingStatusBadge status={booking.status} />
 				</div>
+				<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+					<span class="font-mono break-all">{booking.id}</span>
+					<span aria-hidden="true">·</span>
+					<span class="tabular-nums">Revision {booking.config_revision}</span>
+				</p>
 			</div>
 			{#if editable}
-				<div class="flex shrink-0 items-center gap-2">
+				<div class="flex shrink-0 flex-wrap items-center gap-2">
 					<Button
 						variant="outline"
 						size="sm"

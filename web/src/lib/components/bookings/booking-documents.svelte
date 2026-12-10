@@ -151,15 +151,13 @@
 	});
 </script>
 
-<div class="rounded-lg border">
+<div class="space-y-2">
 	{#each sides as side (side)}
-		<div class="flex flex-wrap items-center justify-between gap-2 border-b p-3 last:border-b-0">
-			<div>
-				<span class="text-sm font-medium">{sideLabels[side]}</span>
-				<span class="ml-2 text-xs text-muted-foreground">
-					{attached[side] ? 'Attached' : 'Not attached'}
-				</span>
-			</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="w-11 text-xs font-medium text-muted-foreground">{sideLabels[side]}</span>
+			<span class="mr-1 text-xs text-muted-foreground">
+				{attached[side] ? 'Attached' : 'Not attached'}
+			</span>
 			<div class="flex flex-wrap gap-1">
 				{#if attached[side]}
 					<Button
@@ -192,7 +190,7 @@
 		</div>
 	{/each}
 	{#if error}
-		<p class="border-t p-3 text-xs text-destructive">{error}</p>
+		<p class="text-xs text-destructive">{error}</p>
 	{/if}
 </div>
 

@@ -2,9 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
-	import BookingEditor from '#lib/components/bookings/booking-editor.svelte';
+	import { BookingEditor } from '#lib/components/bookings/booking-editor/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import { clearBookingDraft } from '#lib/booking-draft.js';
 	import { bookingsQueryKey, staffQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import type {
@@ -17,6 +18,7 @@
 
 	const queryClient = useQueryClient();
 	const accountId = $derived(session.account?.user.id ?? '');
+	const draftKey = $derived(`new:${accountId}`);
 	const listKey = $derived(bookingsQueryKey('admin', accountId));
 	const agentsKey = $derived(staffQueryKey('agent', accountId));
 
@@ -33,6 +35,7 @@
 
 	async function save(body: BookingWrite): Promise<void> {
 		const answer = await api.post<BookingResponse>('/api/v1/bookings', { body });
+		clearBookingDraft(draftKey);
 		// The booking is already created; a stale list refetch stays a
 		// query-level error and never fails the write.
 		await queryClient.invalidateQueries({ queryKey: listKey }).catch(() => {});
@@ -59,8 +62,8 @@
 		mode="create"
 		agents={agentsQuery.data?.items ?? []}
 		nationalities={optionsQuery.data?.nationalities ?? []}
+		draftKey={draftKey}
 		detailHref={null}
-		cancelHref="/console/bookings"
 		onSave={save}
 	/>
 {/if}

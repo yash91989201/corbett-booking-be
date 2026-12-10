@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api, ApiError } from '#lib/api.js';
-	import AgentBookingDetail from '#lib/components/bookings/agent-booking-detail.svelte';
+	import AgentBookingDetail from '../_components/agent-booking-detail.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { bookingQueryKey } from '#lib/query.js';

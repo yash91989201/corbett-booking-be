@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
-	import AdminBookingDetail from '#lib/components/bookings/admin-booking-detail.svelte';
+	import AdminBookingDetail from '../_components/admin-booking-detail.svelte';
 	import { staffQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import type { List, StaffAccount } from '#lib/types.js';

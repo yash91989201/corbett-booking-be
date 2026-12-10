@@ -43,6 +43,67 @@ export const idTypeLabels: Record<IDType, string> = {
 	PAN_CARD: 'PAN card'
 };
 
+export interface IDValueSpec {
+	maxLength: number;
+	placeholder: string;
+	hint: string;
+	error: string;
+	pattern: RegExp;
+	inputMode: 'numeric' | 'text';
+}
+
+// Aadhaar is intentionally limited to a masked last-four reference by the API;
+// the full 12-digit number is never accepted.
+export function idValueSpec(idType: string, nationality: string): IDValueSpec | null {
+	switch (idType) {
+		case 'AADHAAR':
+			return {
+				maxLength: 4,
+				placeholder: 'Last 4 digits (e.g. 1234)',
+				hint: 'Only the last 4 Aadhaar digits are accepted; never enter the full 12-digit number.',
+				error: 'Enter the last 4 Aadhaar digits.',
+				pattern: /^[0-9]{4}$/,
+				inputMode: 'numeric'
+			};
+		case 'PAN_CARD':
+			return {
+				maxLength: 10,
+				placeholder: 'ABCDE1234F',
+				hint: 'PAN format: 5 letters, 4 digits, then 1 letter.',
+				error: 'Use PAN format ABCDE1234F.',
+				pattern: /^[A-Z]{5}[0-9]{4}[A-Z]$/,
+				inputMode: 'text'
+			};
+		case 'PASSPORT':
+			if (nationality === '' || nationality === 'India') {
+				return {
+					maxLength: 8,
+					placeholder: 'A1234567',
+					hint: 'Indian passport: 1 letter followed by 7 digits.',
+					error: 'Use an Indian passport number such as A1234567.',
+					pattern: /^[A-Z][0-9]{7}$/,
+					inputMode: 'text'
+				};
+			}
+			return {
+				maxLength: 15,
+				placeholder: 'X1234567',
+				hint: 'Foreign passports: 5–15 letters or digits.',
+				error: 'Use 5–15 letters or digits.',
+				pattern: /^[A-Z0-9]{5,15}$/,
+				inputMode: 'text'
+			};
+		default:
+			return null;
+	}
+}
+
+export function normalizeIdValue(idType: string, value: string): string {
+	if (idType === 'AADHAAR') return value.replace(/\D/g, '');
+	if (idType === 'PAN_CARD' || idType === 'PASSPORT') return value.toUpperCase();
+	return value;
+}
+
 export const paymentTypeLabels: Record<PaymentType, string> = {
 	QR_CODE: 'QR code',
 	UPI: 'UPI',
@@ -70,6 +131,10 @@ export function countPassengers(passengers: { pax_category: PaxCategory }[]): Pa
 		counts[passenger.pax_category] += 1;
 	}
 	return counts;
+}
+
+export function requiredRoomCount(paxCount: number): number {
+	return Math.min(3, Math.max(1, Math.ceil(paxCount / 2)));
 }
 
 export function canEditBooking(status: BookingStatus): boolean {

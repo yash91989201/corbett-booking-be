@@ -14,12 +14,15 @@
 		title,
 		children
 	}: { account: Account; supportEmail?: string; title: string; children: Snippet } = $props();
+
+	let sidebarOpen = $state(false);
 </script>
 
 <Sidebar.Provider
+	bind:open={sidebarOpen}
 	style="--sidebar-width: calc(var(--spacing) * 72); --sidebar-width-icon: 3rem; --header-height: calc(var(--spacing) * 12);"
 >
-	<Sidebar.Root collapsible="offcanvas" variant="inset">
+	<Sidebar.Root collapsible="icon" variant="inset">
 		<Sidebar.Header>
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
@@ -29,6 +32,7 @@
 		</Sidebar.Header>
 		<Sidebar.Content>
 			<Sidebar.Group>
+				<Sidebar.GroupLabel>Workspace</Sidebar.GroupLabel>
 				<Sidebar.Menu>
 					<SidebarNavigation />
 				</Sidebar.Menu>
@@ -38,7 +42,7 @@
 			<Sidebar.Menu>
 				{#if supportEmail}
 					<Sidebar.MenuItem>
-						<Sidebar.MenuButton size="sm">
+						<Sidebar.MenuButton size="sm" tooltipContent="Support">
 							{#snippet child({ props })}
 								<a href="mailto:{supportEmail}" {...props}>
 									<MessageCircleQuestionMarkIcon class="size-4" />
@@ -49,7 +53,7 @@
 					</Sidebar.MenuItem>
 				{/if}
 			</Sidebar.Menu>
-			<Sidebar.Separator />
+			<Sidebar.Separator class="group-data-[collapsible=icon]:mx-0! group-data-[collapsible=icon]:w-8! group-data-[collapsible=icon]:self-start!" />
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
 					<UserMenu {account} />

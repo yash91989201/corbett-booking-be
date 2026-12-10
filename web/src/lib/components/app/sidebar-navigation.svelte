@@ -1,40 +1,29 @@
 <script lang="ts">
-	import TicketIcon from '@lucide/svelte/icons/ticket';
 	import { page } from '$app/state';
-	import ShieldIcon from '@lucide/svelte/icons/shield';
-	import UserIcon from '@lucide/svelte/icons/user';
-	import UsersIcon from '@lucide/svelte/icons/users';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { activeHref, navItems, type NavItem } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 
-	type Icon = typeof ShieldIcon;
-	const items = $derived.by((): { href: string; label: string; Icon: Icon }[] => {
-		switch (session.account?.user.role) {
-			case 'super_admin':
-				return [{ href: '/platform', label: 'Admins', Icon: ShieldIcon }];
-			case 'admin':
-				return [
-					{ href: '/console', label: 'Agents', Icon: UsersIcon },
-					{ href: '/console/bookings', label: 'Bookings', Icon: TicketIcon }
-				];
-			case 'agent':
-				return [
-					{ href: '/dashboard', label: 'My account', Icon: UserIcon },
-					{ href: '/dashboard/bookings', label: 'Bookings', Icon: TicketIcon }
-				];
-			default:
-				return [];
-		}
-	});
+	const items = $derived(navItems(session.account?.user.role));
+	const active = $derived(activeHref(page.url.pathname, items));
 </script>
 
-{#snippet link(href: string, label: string, Icon: Icon)}
+{#snippet link(item: NavItem)}
+	{@const Icon = item.Icon}
 	<Sidebar.MenuItem>
-		<Sidebar.MenuButton isActive={page.url.pathname === href}>
+		<Sidebar.MenuButton
+			isActive={active === item.href}
+			class="data-active:bg-primary/15 data-active:text-foreground"
+			tooltipContent={item.label}
+		>
 			{#snippet child({ props })}
-				<a {href} {...props}>
+				<a
+					href={item.href}
+					{...props}
+					aria-current={active === item.href ? 'page' : undefined}
+				>
 					<Icon class="size-4" />
-					<span>{label}</span>
+					<span>{item.label}</span>
 				</a>
 			{/snippet}
 		</Sidebar.MenuButton>
@@ -42,5 +31,5 @@
 {/snippet}
 
 {#each items as item (item.href)}
-	{@render link(item.href, item.label, item.Icon)}
+	{@render link(item)}
 {/each}
