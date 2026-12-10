@@ -121,9 +121,7 @@ func (h *BookingHandler) Options(w http.ResponseWriter, r *http.Request) {
 		ServiceError(w, e)
 		return
 	}
-	JSON(w, 200, struct {
-		Nationalities []string `json:"nationalities"`
-	}{v})
+	JSON(w, 200, v)
 }
 func (h *BookingHandler) List(w http.ResponseWriter, r *http.Request) {
 	noStore(w)

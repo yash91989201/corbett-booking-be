@@ -58,6 +58,9 @@ type changeTestDetail struct {
 			Children      int `json:"children"`
 		} `json:"pax_count"`
 		Passengers []changeTestPassenger `json:"passengers"`
+		Settings   struct {
+			OTPPath string `json:"otp_path"`
+		} `json:"settings"`
 	} `json:"booking"`
 }
 
@@ -265,12 +268,15 @@ func TestBookingChangeHTTP(t *testing.T) {
 
 		settingsRaw, err := json.Marshal(map[string]any{
 			"expected_revision": getChangeDetail(t, e, ac, booking.Booking.ID).Booking.Revision,
-			"settings":          map[string]any{"whatsapp_number": "+18000000001"},
+			"settings":          map[string]any{"whatsapp_number": "+18000000001", "otp_path": "reuse"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		expectStatus(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: string(settingsRaw)}), http.StatusOK)
+		if got := getChangeDetail(t, e, ac, booking.Booking.ID).Booking.Settings.OTPPath; got != "reuse" {
+			t.Fatalf("saved otp_path = %q, want reuse", got)
+		}
 
 		identity := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac,
 			body: changeRosterPatch(t, getChangeDetail(t, e, ac, booking.Booking.ID), "567856785678", nil)})
@@ -287,6 +293,12 @@ func TestBookingChangeHTTP(t *testing.T) {
 		}
 		if got := changeEntriesForField(page, "settings.whatsapp_number"); len(got) != 1 || got[0].Operation != "update" {
 			t.Fatalf("settings entries = %+v, want one update", got)
+		}
+		if got := changeEntriesForField(page, "settings.otp_path"); len(got) != 1 || got[0].Operation != "update" {
+			t.Fatalf("otp_path entries = %+v, want one update", got)
+		}
+		if strings.Contains(history.Body.String(), `"reuse"`) {
+			t.Fatalf("history leaked the OTP path value: %s", history.Body.String())
 		}
 		idEntries := changeEntriesForField(page, "passengers."+passengerID+".id_value")
 		if len(idEntries) == 0 {

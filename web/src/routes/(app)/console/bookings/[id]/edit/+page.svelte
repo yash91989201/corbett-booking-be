@@ -113,6 +113,7 @@
 			agents={agentsQuery.data?.items ?? []}
 			stays={staysQuery.data?.items ?? []}
 			nationalities={optionsQuery.data?.nationalities ?? []}
+			otpPaths={optionsQuery.data?.otp_paths ?? []}
 			draftKey={draftKey}
 			{detailHref}
 			onSave={save}

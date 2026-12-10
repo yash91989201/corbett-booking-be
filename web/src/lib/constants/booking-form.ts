@@ -10,6 +10,7 @@ export const FIELD_ORDER = [
 	'room_id',
 	'settings.whatsapp_number',
 	'settings.payment_type',
+	'settings.otp_path',
 	'settings.phase_2_accelerator',
 	'settings.qr_zoom',
 	'settings.booking_alert_minutes',

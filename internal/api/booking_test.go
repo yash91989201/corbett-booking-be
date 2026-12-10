@@ -18,6 +18,9 @@ type createdBookingResult struct {
 		Passengers []struct {
 			ID string `json:"id"`
 		} `json:"passengers"`
+		Settings struct {
+			OTPPath string `json:"otp_path"`
+		} `json:"settings"`
 	} `json:"booking"`
 }
 
@@ -115,6 +118,11 @@ func TestBookingHTTP(t *testing.T) {
 	if strings.Contains(created.Body.String(), "1234") || len(result.Booking.Passengers) != 1 {
 		t.Fatal("identity leaked or roster missing")
 	}
+	if result.Booking.Settings.OTPPath != string(model.OTPPathFresh) {
+		t.Fatalf("default otp_path = %q, want fresh", result.Booking.Settings.OTPPath)
+	}
+	badPath := strings.Replace(bookingBody(agent.ID), `"settings":{}`, `"settings":{"otp_path":"REUSE"}`, 1)
+	expectFieldError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: badPath}), http.StatusUnprocessableEntity, "settings.otp_path")
 	path := "/api/v1/bookings/" + result.Booking.ID
 	expectStatus(t, e.send(t, apiRequest{method: "GET", path: path, cookie: oc}), 404)
 	detail := e.send(t, apiRequest{method: "GET", path: path, cookie: gc})
@@ -143,6 +151,20 @@ func TestBookingHTTP(t *testing.T) {
 	expectError(t, e.send(t, apiRequest{method: "PATCH", path: path, cookie: ac, body: `{"expected_revision":1,"name":"Stale"}`}), 409, "stale_revision")
 	expectStatus(t, e.send(t, apiRequest{method: "PATCH", path: path, cookie: ac, body: `{"expected_revision":2,"agent_feedback":"forbidden"}`}), 400)
 	expectStatus(t, e.send(t, apiRequest{method: "GET", path: "/api/v1/bookings/options", cookie: ac}), 200)
+	type otpOptions struct {
+		OTPPaths []string `json:"otp_paths"`
+	}
+	options := e.send(t, apiRequest{method: "GET", path: "/api/v1/bookings/options", cookie: ac})
+	disabled := decodeBody[otpOptions](t, options)
+	if len(disabled.OTPPaths) != 1 || disabled.OTPPaths[0] != "fresh" {
+		t.Fatalf("unsupported otp_paths = %v", disabled.OTPPaths)
+	}
+	e.bookings.UseOTPReuse(true)
+	approved := e.send(t, apiRequest{method: "GET", path: "/api/v1/bookings/options", cookie: ac})
+	enabled := decodeBody[otpOptions](t, approved)
+	if len(enabled.OTPPaths) != 2 || enabled.OTPPaths[0] != "fresh" || enabled.OTPPaths[1] != "reuse" {
+		t.Fatalf("approved otp_paths = %v", enabled.OTPPaths)
+	}
 	expectStatus(t, e.send(t, apiRequest{method: "GET", path: "/api/v1/bookings", cookie: gc}), 200)
 	deleted := e.send(t, apiRequest{method: "DELETE", path: path, cookie: ac})
 	expectStatus(t, deleted, 204)

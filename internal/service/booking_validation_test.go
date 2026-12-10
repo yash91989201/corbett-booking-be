@@ -257,6 +257,26 @@ func TestSettingsTriggers(t *testing.T) {
 	}
 }
 
+func TestSettingsOTPPath(t *testing.T) {
+	sched := time.Date(2026, 12, 10, 4, 30, 0, 0, time.UTC)
+	got, errs := ValidateSettings(SettingsInput{}, sched)
+	if len(errs) != 0 || got.OTPPath != model.OTPPathFresh {
+		t.Fatalf("missing otp_path = %q, %v; want fresh", got.OTPPath, errs)
+	}
+	for _, path := range []model.OTPPath{model.OTPPathFresh, model.OTPPathReuse} {
+		value := string(path)
+		got, errs := ValidateSettings(SettingsInput{OTPPath: &value}, sched)
+		if len(errs) != 0 || got.OTPPath != path {
+			t.Fatalf("otp_path %q = %q, %v", value, got.OTPPath, errs)
+		}
+	}
+	for _, value := range []string{"", "REUSE", "123456"} {
+		if _, errs := ValidateSettings(SettingsInput{OTPPath: &value}, sched); errs["settings.otp_path"] == "" {
+			t.Fatalf("otp_path %q must be rejected", value)
+		}
+	}
+}
+
 func TestSettingsWhatsApp(t *testing.T) {
 	sched := time.Now().UTC()
 	if _, errs := ValidateSettings(SettingsInput{WhatsAppNumber: strPtr("")}, sched); errs["settings.whatsapp_number"] == "" {

@@ -40,6 +40,7 @@ func seedChangeBooking(t *testing.T, cipher *identitycrypto.Cipher, f *bookingFi
 	b := &model.Booking{
 		ID: "booking-1", Name: "Trip", AgentID: &agent, CreatedByAdminID: "admin-1",
 		Status: model.BookingStatusCreated, ScheduledAt: scheduled,
+		Settings:       model.BookingSettings{OTPPath: model.OTPPathFresh},
 		ConfigRevision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	d := &model.BookingDetails{BookingID: b.ID, CheckIn: checkIn, CheckOut: checkOut, RoomCount: 1, StayID: "stay-1", RoomID: "room-1"}
@@ -126,6 +127,27 @@ func TestBookingChangeRename(t *testing.T) {
 	}
 	if strings.Contains(*c.OldNameEncrypted, "Old Name") || strings.Contains(*c.NewNameEncrypted, "New Name") {
 		t.Fatal("plaintext stored in name ciphertext")
+	}
+}
+
+func TestBookingChangeOTPPath(t *testing.T) {
+	cipher := changeTestCipher(t)
+	admin := changeAdmin()
+	f := &bookingFixture{}
+	b := seedChangeBooking(t, cipher, f)
+	s := NewBookingService(f, cipher)
+
+	path := string(model.OTPPathReuse)
+	in := UpdateBookingInput{ExpectedRevision: 1, Settings: &SettingsInput{OTPPath: &path}}
+	if _, err := s.Update(admin, b.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	c := changeByField(f.lastPatch.Changes)
+	if got := c["settings.otp_path"]; got.Operation != "update" {
+		t.Fatalf("otp_path change = %+v, want one update", f.lastPatch.Changes)
+	}
+	if len(f.lastPatch.Changes) != 1 {
+		t.Fatalf("changes = %+v, want only otp_path", f.lastPatch.Changes)
 	}
 }
 

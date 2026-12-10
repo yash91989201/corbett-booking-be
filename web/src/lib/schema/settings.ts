@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRIGGER_WINDOW_MINUTES } from '../constants/booking.js';
-import { PAYMENT_TYPES } from '../constants/settings.js';
+import { OTP_PATHS, PAYMENT_TYPES } from '../constants/settings.js';
 import { LOCAL_DATE_TIME_PATTERN } from '../constants/validation.js';
 import {
 	emptyOrAllowedText,
@@ -61,7 +61,8 @@ export function createSettingsSchemas() {
 				true
 			),
 			auto_trigger_start_at: z.string(),
-			auto_trigger_end_at: z.string()
+			auto_trigger_end_at: z.string(),
+			otp_path: emptyOrAllowedText(OTP_PATHS, 'Choose a verification mode.')
 		})
 		.superRefine((value, refinement) => {
 			const start = value.auto_trigger_start_at;

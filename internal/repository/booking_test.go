@@ -98,6 +98,9 @@ func TestBookingRepositoryCreateAndDetail(t *testing.T) {
 	if booking.Settings.PaymentType == nil || *booking.Settings.PaymentType != string(model.PaymentTypeUPI) {
 		t.Fatalf("settings = %#v", booking.Settings)
 	}
+	if booking.Settings.OTPPath != model.OTPPathFresh {
+		t.Fatalf("legacy otp_path = %q, want fresh", booking.Settings.OTPPath)
+	}
 	if details.RoomCount != 2 || !details.CheckOut.After(details.CheckIn) {
 		t.Fatalf("details = %#v", details)
 	}

@@ -77,6 +77,7 @@ type SettingsInput struct {
 	AutoTriggerEndAt    *string  `json:"auto_trigger_end_at,omitempty"`
 	QRZoom              *float64 `json:"qr_zoom,omitempty"`
 	BookingAlertMinutes *int     `json:"booking_alert_minutes,omitempty"`
+	OTPPath             *string  `json:"otp_path,omitempty"`
 }
 
 func ParseScheduledAt(value string) (time.Time, BookingFieldErrors) {
@@ -176,8 +177,16 @@ func ValidateStay(input StayInput) (model.BookingDetails, BookingFieldErrors) {
 
 func ValidateSettings(input SettingsInput, scheduledAt time.Time) (model.BookingSettings, BookingFieldErrors) {
 	errs := make(BookingFieldErrors)
-	var out model.BookingSettings
+	out := model.BookingSettings{OTPPath: model.OTPPathFresh}
 
+	if input.OTPPath != nil {
+		path, ok := model.ParseOTPPath(strings.TrimSpace(*input.OTPPath))
+		if !ok {
+			errs["settings.otp_path"] = "otp_path must be fresh or reuse"
+		} else {
+			out.OTPPath = path
+		}
+	}
 	if input.WhatsAppNumber != nil {
 		raw := strings.TrimSpace(*input.WhatsAppNumber)
 		if raw == "" {

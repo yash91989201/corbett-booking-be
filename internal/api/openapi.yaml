@@ -1636,6 +1636,11 @@ components:
         booking_alert_minutes:
           type: integer
           minimum: 0
+        otp_path:
+          type: string
+          enum: [fresh, reuse]
+          default: fresh
+          description: fresh starts verification during the run. reuse prepares a code about one minute before the effective start. Missing legacy values are fresh.
     BookingDetailsWrite:
       type: object
       additionalProperties: false
@@ -1997,12 +2002,18 @@ components:
           description: Plain text; null clears feedback.
     BookingOptions:
       type: object
-      required: [nationalities]
+      required: [nationalities, otp_paths]
       properties:
         nationalities:
           type: array
           items:
             type: string
+        otp_paths:
+          type: array
+          items:
+            type: string
+            enum: [fresh, reuse]
+          description: Verification paths this deployment can execute. fresh is always available; reuse requires an approved provider and automation consumer.
     BookingChangeList:
       type: object
       required: [items, next_cursor]

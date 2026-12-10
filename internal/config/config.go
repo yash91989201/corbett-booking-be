@@ -42,6 +42,9 @@ type Config struct {
 	TrustedProxyCIDRs        []netip.Prefix
 	BookingIdentityKey       string
 	BookingIdentityKeyID     string
+	// BookingOTPReuseApproved allows reuse preparation for deployments whose
+	// verification provider and automation consumer support it.
+	BookingOTPReuseApproved bool
 
 	// OAuth
 
@@ -109,8 +112,9 @@ func Load() (*Config, error) {
 			netip.MustParsePrefix("127.0.0.0/8"),
 			netip.MustParsePrefix("::1/128"),
 		}),
-		BookingIdentityKey:   r.string("BOOKING_IDENTITY_KEY", ""),
-		BookingIdentityKeyID: r.string("BOOKING_IDENTITY_KEY_ID", "primary"),
+		BookingIdentityKey:      r.string("BOOKING_IDENTITY_KEY", ""),
+		BookingIdentityKeyID:    r.string("BOOKING_IDENTITY_KEY_ID", "primary"),
+		BookingOTPReuseApproved: r.boolean("BOOKING_OTP_REUSE_APPROVED", false),
 
 		EmailFrom:         r.string("EMAIL_FROM", "noreply@example.com"),
 		UmamiWebsiteID:    r.string("UMAMI_WEBSITE_ID", ""),

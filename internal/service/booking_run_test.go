@@ -131,6 +131,7 @@ func TestBookingRunValidationAndReplay(t *testing.T) {
 		{EventID: "e", Phase: "p", Step: "s", Outcome: "token=abc123"},
 		{EventID: "e", Phase: "p", Step: "s", Outcome: "aadhaar 123412341234"},
 		{EventID: "e", Phase: "p", Step: "s", Outcome: "card 1234 5678 9012 3456"},
+		{EventID: "e", Phase: "p", Step: "s", Outcome: "otp 123456"},
 		{EventID: "session=abc", Phase: "p", Step: "s", Outcome: "opened"},
 	} {
 		err := s.RecordRunLog(b.ID, in)

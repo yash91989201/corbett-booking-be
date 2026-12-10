@@ -28,6 +28,7 @@
 	touristTypeLabels
 } from '#lib/booking.js';
 	import { TRIGGER_WINDOW_MINUTES } from '#lib/constants/booking.js';
+	import { OTP_PATHS, OTP_PATH_LABELS } from '#lib/constants/settings.js';
 	import { FIELD_ORDER, ROSTER_FIELDS } from '#lib/constants/booking-form.js';
 	import { PAX_CATEGORIES } from '#lib/constants/passenger.js';
 	import { formatIndiaDayTime, indiaDateTimeInput, toIndiaTimestamp } from '#lib/format.js';
@@ -69,6 +70,7 @@
 		BookingDetail,
 		BookingType,
 		BookingWrite,
+		OTPPath,
 		PaxCategory,
 		PassengerInput,
 		StaffAccount,
@@ -100,6 +102,7 @@
 		agents,
 		stays = [],
 		nationalities,
+		otpPaths,
 		detailHref,
 		draftKey = null,
 		onSave,
@@ -110,11 +113,14 @@
 		agents: StaffAccount[];
 		stays?: Stay[];
 		nationalities: string[];
+		otpPaths: OTPPath[];
 		detailHref: string | null;
 		draftKey?: string | null;
 		onSave: (body: BookingWrite, documents: PassengerDocumentUpload[]) => Promise<void>;
 		onReload?: () => Promise<BookingDetail | null>;
 	} = $props();
+
+	const reuseAvailable = $derived(otpPaths.includes('reuse'));
 
 	// Mode is fixed for the life of this editor instance; schemas are built once.
 	const bookingSchemas = untrack(() =>
@@ -193,6 +199,7 @@
 		roomId: string;
 		whatsapp: string;
 		paymentType: string;
+		otpPath: string;
 		accelerator: string;
 		qrZoom: string;
 		alertMinutes: string;
@@ -296,6 +303,7 @@
 			roomId,
 			whatsapp: stringOr(draft.whatsapp, base.whatsapp),
 			paymentType: stringOr(draft.paymentType, base.paymentType),
+			otpPath: stringOr(draft.otpPath, base.otpPath),
 			accelerator: stringOr(draft.accelerator, base.accelerator),
 			qrZoom: stringOr(draft.qrZoom, base.qrZoom),
 			alertMinutes: stringOr(draft.alertMinutes, base.alertMinutes),
@@ -325,6 +333,7 @@
 		roomId: initial?.details.room_id ?? '',
 		whatsapp: initial?.settings.whatsapp_number ?? '',
 		paymentType: initial?.settings.payment_type ?? (mode === 'create' ? 'UPI' : ''),
+		otpPath: initial?.settings.otp_path ?? 'fresh',
 		accelerator:
 			initial?.settings.phase_2_accelerator !== undefined
 				? twoDecimals(initial.settings.phase_2_accelerator)
@@ -384,6 +393,7 @@
 	let roomId = $state(start.roomId);
 	let whatsapp = $state(start.whatsapp);
 	let paymentType = $state(start.paymentType);
+	let otpPath = $state(start.otpPath);
 	let accelerator = $state(start.accelerator);
 	let qrZoom = $state(start.qrZoom);
 	let alertMinutes = $state(start.alertMinutes);
@@ -544,6 +554,7 @@
 		settings: {
 			whatsapp_number: whatsapp,
 			payment_type: paymentType,
+			otp_path: otpPath,
 			phase_2_accelerator: accelerator,
 			qr_zoom: qrZoom,
 			booking_alert_minutes: alertMinutes,
@@ -704,6 +715,9 @@
 		paymentType === ''
 			? 'Not set'
 			: (paymentTypeLabels[paymentType as keyof typeof paymentTypeLabels] ?? paymentType)
+	);
+	const otpPathLabel = $derived(
+		OTP_PATH_LABELS[otpPath as keyof typeof OTP_PATH_LABELS] ?? otpPath
 	);
 
 	const rosterError = $derived(errorFor('passengers'));
@@ -910,6 +924,7 @@
 			roomId,
 			whatsapp,
 			paymentType,
+			otpPath,
 			accelerator,
 			qrZoom,
 			alertMinutes,
@@ -1197,6 +1212,7 @@
 		roomId = detail.details.room_id;
 		setWhatsapp(detail.settings.whatsapp_number ?? '');
 		paymentType = detail.settings.payment_type ?? '';
+		otpPath = detail.settings.otp_path ?? 'fresh';
 		accelerator =
 			detail.settings.phase_2_accelerator !== undefined
 				? twoDecimals(detail.settings.phase_2_accelerator)
@@ -1246,6 +1262,7 @@
 			agent_id: agentId,
 			scheduled_at: toIndiaTimestamp(joinDateTime(scheduledDate, scheduledTime)),
 			settings: {
+				otp_path: otpPath as BookingWrite['settings']['otp_path'],
 				...(whatsapp.trim() !== '' ? { whatsapp_number: whatsapp } : {}),
 				...(paymentType !== '' ? { payment_type: paymentType as BookingWrite['settings']['payment_type'] } : {}),
 				...(accelerator !== '' ? { phase_2_accelerator: Number(accelerator) } : {}),
@@ -1963,6 +1980,68 @@
 				/>
 			</Field.Field>
 
+			<h3 class="text-sm font-semibold sm:col-span-2 md:col-span-6">Verification</h3>
+
+			<Field.Field
+				class="sm:col-span-2 md:col-span-3"
+				data-invalid={errorFor('settings.otp_path') ? 'true' : undefined}
+			>
+				<div class="flex items-center gap-1">
+					<Field.Label for="booking-otp-path">OTP path</Field.Label>
+					{@render infoHint(
+						'OTP path',
+						'Fresh waits for the verification sent during the run. Reuse prepares a code shortly before the effective start.'
+					)}
+				</div>
+				<Select.Root
+					type="single"
+					value={otpPath}
+					onValueChange={(next) => {
+						if (next) otpPath = next;
+						clearErrorAt('settings.otp_path');
+					}}
+				>
+					<Select.Trigger
+						id="booking-otp-path"
+						name="settings.otp_path"
+						class="w-full"
+						disabled={submitting}
+						aria-invalid={errorFor('settings.otp_path') ? 'true' : undefined}
+						aria-describedby={errorFor('settings.otp_path')
+							? 'booking-otp-path-error'
+							: 'booking-otp-path-hint'}
+					>
+						{otpPathLabel}
+					</Select.Trigger>
+					<Select.Content>
+						{#each OTP_PATHS as path (path)}
+							<Select.Item
+								value={path}
+								label={OTP_PATH_LABELS[path]}
+								disabled={path === 'reuse' && !reuseAvailable}
+							>
+								{OTP_PATH_LABELS[path]}
+							</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				<p id="booking-otp-path-hint" class="text-xs text-muted-foreground">
+					{#if otpPath === 'reuse' && !reuseAvailable}
+						Saved Reuse is unavailable in this deployment. Choose Fresh before starting the run.
+					{:else if reuseAvailable}
+						Reuse prepares a code about a minute before the effective start.
+					{:else}
+						Reuse needs an approved verification provider and automation consumer.
+					{/if}
+				</p>
+				<Field.Error
+					id="booking-otp-path-error"
+					errors={errorFor('settings.otp_path')
+						? [{ message: errorFor('settings.otp_path') }]
+						: []}
+				/>
+			</Field.Field>
+
 			<h3 class="text-sm font-semibold sm:col-span-2 md:col-span-6">Automatic trigger</h3>
 
 			<Field.Field
@@ -2490,6 +2569,10 @@
 										<div>
 											<dt class="text-xs text-muted-foreground">Automatic trigger</dt>
 											<dd class="mt-0.5 text-sm">{triggerWindowLabel}</dd>
+										</div>
+										<div>
+											<dt class="text-xs text-muted-foreground">OTP path</dt>
+											<dd class="mt-0.5 text-sm">{otpPathLabel}</dd>
 										</div>
 										</dl>
 									</div>

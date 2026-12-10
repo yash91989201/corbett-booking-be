@@ -59,6 +59,7 @@ export type TouristType = 'INDIA_SAARC_OCI' | 'FOREIGNER' | 'STUDENT';
 export type PaxCategory = 'indian' | 'foreigner' | 'senior_citizen' | 'student' | 'children';
 export type IDType = 'AADHAAR' | 'PASSPORT' | 'PAN_CARD';
 export type PaymentType = 'QR_CODE' | 'UPI' | 'DEBIT_CARD' | 'NET_BANKING';
+export type OTPPath = 'fresh' | 'reuse';
 export type DocumentSide = 'FRONT' | 'BACK';
 
 export interface BookingSettings {
@@ -69,6 +70,7 @@ export interface BookingSettings {
 	auto_trigger_end_at?: string;
 	qr_zoom?: number;
 	booking_alert_minutes?: number;
+	otp_path?: OTPPath;
 }
 
 export interface BookingDetails {
@@ -203,6 +205,7 @@ export interface BookingResponse {
 
 export interface BookingOptions {
 	nationalities: string[];
+	otp_paths: OTPPath[];
 }
 
 export interface BookingWrite {

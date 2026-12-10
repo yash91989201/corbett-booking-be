@@ -9,6 +9,7 @@
 		touristTypeLabels
 	} from '#lib/booking.js';
 	import { formatIndiaDayTime } from '#lib/format.js';
+	import { OTP_PATH_LABELS } from '#lib/constants/settings.js';
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -61,6 +62,7 @@
 		if (settings.payment_type) {
 			rows.push(['Payment', paymentTypeLabels[settings.payment_type]]);
 		}
+		rows.push(['OTP path', OTP_PATH_LABELS[settings.otp_path ?? 'fresh']]);
 		if (settings.phase_2_accelerator !== undefined) {
 			rows.push(['Phase 2 accelerator', String(settings.phase_2_accelerator)]);
 		}

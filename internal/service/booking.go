@@ -20,16 +20,23 @@ import (
 var ErrBookingPermission = errors.New("booking permission required")
 
 type BookingService struct {
-	bookings  repository.BookingRepository
-	cipher    *identitycrypto.Cipher
-	documents repository.BookingDocumentRepository
-	storage   storage.Storage
-	changes   repository.BookingChangeRepository
-	runs      repository.BookingRunRepository
+	bookings   repository.BookingRepository
+	cipher     *identitycrypto.Cipher
+	documents  repository.BookingDocumentRepository
+	storage    storage.Storage
+	changes    repository.BookingChangeRepository
+	runs       repository.BookingRunRepository
+	otpReuseOK bool
 }
 
 func NewBookingService(bookings repository.BookingRepository, cipher *identitycrypto.Cipher) *BookingService {
 	return &BookingService{bookings: bookings, cipher: cipher}
+}
+
+// UseOTPReuse marks this deployment as having an approved verification
+// provider and automation consumer.
+func (s *BookingService) UseOTPReuse(approved bool) {
+	s.otpReuseOK = approved
 }
 
 // UseChangeHistory adds the redacted staff edit history.
@@ -111,11 +118,24 @@ func bookingRole(u *model.User, adminOnly bool) error {
 	}
 	return nil
 }
-func (s *BookingService) Options(u *model.User) ([]string, error) {
+
+type BookingOptions struct {
+	Nationalities []string        `json:"nationalities"`
+	OTPPaths      []model.OTPPath `json:"otp_paths"`
+}
+
+func (s *BookingService) Options(u *model.User) (*BookingOptions, error) {
 	if err := bookingRole(u, true); err != nil {
 		return nil, err
 	}
-	return append([]string(nil), model.Nationalities...), nil
+	paths := []model.OTPPath{model.OTPPathFresh}
+	if s.otpReuseOK {
+		paths = append(paths, model.OTPPathReuse)
+	}
+	return &BookingOptions{
+		Nationalities: append([]string(nil), model.Nationalities...),
+		OTPPaths:      paths,
+	}, nil
 }
 func (s *BookingService) Create(u *model.User, in CreateBookingInput) (*BookingDetail, error) {
 	return s.CreateWithDocuments(u, in, nil)
@@ -567,6 +587,7 @@ func (s *BookingService) updateChanges(bookingID string, current *model.Booking,
 			{"settings.auto_trigger_end_at", !changeTimeEqual(next.AutoTriggerEndAt, previous.AutoTriggerEndAt)},
 			{"settings.qr_zoom", !changeFloatEqual(next.QRZoom, previous.QRZoom)},
 			{"settings.booking_alert_minutes", !changeIntEqual(next.BookingAlertMinutes, previous.BookingAlertMinutes)},
+			{"settings.otp_path", next.OTPPath != previous.OTPPath},
 		} {
 			if field.changed {
 				add(field.name, "update")

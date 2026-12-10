@@ -164,6 +164,24 @@ type BookingDocument struct {
 	UpdatedAt   time.Time     `db:"updated_at" json:"-"`
 }
 
+// OTPPath says when verification starts relative to the run.
+type OTPPath string
+
+const (
+	// OTPPathFresh waits for the verification sent during the run.
+	OTPPathFresh OTPPath = "fresh"
+	// OTPPathReuse prepares a code shortly before the run start.
+	OTPPathReuse OTPPath = "reuse"
+)
+
+func ParseOTPPath(value string) (OTPPath, bool) {
+	switch path := OTPPath(value); path {
+	case OTPPathFresh, OTPPathReuse:
+		return path, true
+	}
+	return "", false
+}
+
 type BookingSettings struct {
 	WhatsAppNumber      *string    `json:"whatsapp_number,omitempty"`
 	PaymentType         *string    `json:"payment_type,omitempty"`
@@ -172,6 +190,7 @@ type BookingSettings struct {
 	AutoTriggerEndAt    *time.Time `json:"auto_trigger_end_at,omitempty"`
 	QRZoom              *float64   `json:"qr_zoom,omitempty"`
 	BookingAlertMinutes *int       `json:"booking_alert_minutes,omitempty"`
+	OTPPath             OTPPath    `json:"otp_path"`
 }
 
 func (s *BookingSettings) Scan(src any) error {
@@ -199,6 +218,12 @@ func (s *BookingSettings) Scan(src any) error {
 	var decoded BookingSettings
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return fmt.Errorf("booking settings: invalid JSON: %w", err)
+	}
+	// Rows written before the preference existed omit otp_path.
+	if decoded.OTPPath == "" {
+		decoded.OTPPath = OTPPathFresh
+	} else if _, ok := ParseOTPPath(string(decoded.OTPPath)); !ok {
+		return fmt.Errorf("booking settings: unsupported otp_path %q", decoded.OTPPath)
 	}
 	*s = decoded
 	return nil

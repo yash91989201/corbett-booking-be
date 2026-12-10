@@ -38,7 +38,7 @@ type BookingLogPage struct {
 // runLogSecretPattern catches high-confidence secrets and identity numbers in
 // free text. Passenger names cannot be recognized by pattern; the log input
 // has no identity fields for them.
-var runLogSecretPattern = regexp.MustCompile(`(?i)(token|secret|password|session|authorization|card|cvv)\s*[:=]|bearer\s+\S+|\b\d(?:[ -]?\d){11,18}\b`)
+var runLogSecretPattern = regexp.MustCompile(`(?i)(token|secret|password|session|authorization|card|cvv)\s*[:=]|bearer\s+\S+|\b\d(?:[ -]?\d){11,18}\b|\b(otp|one[- ]time code)\s*[:=]?\s*\d{4,8}\b`)
 
 const (
 	maxRunEventID = 200
