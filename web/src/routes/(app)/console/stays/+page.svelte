@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
+	import Building2Icon from '@lucide/svelte/icons/building-2';
 	import DoorOpenIcon from '@lucide/svelte/icons/door-open';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
@@ -16,11 +17,8 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import type { CatalogList, CatalogRoomResponse, CatalogStayResponse, Room, Stay } from '#lib/types.js';
 
 	const accountId = $derived(session.account?.user.id ?? '');
@@ -46,6 +44,7 @@
 	const stays = $derived(list.data?.items ?? []);
 	const roomTotal = $derived(stays.reduce((total, stay) => total + stay.rooms.length, 0));
 	let selectedStayId = $state('');
+	const selectedStay = $derived(stays.find((stay) => stay.id === selectedStayId) ?? null);
 	$effect(() => {
 		// Keep a just-created stay selected while its list refresh lands.
 		if (creatingStay) return;
@@ -87,8 +86,9 @@
 		return null;
 	}
 
-	function onTabChange(): void {
-		if (busy) return;
+	function selectStay(id: string): void {
+		if (busy || id === selectedStayId) return;
+		selectedStayId = id;
 		rename = null;
 		addingRoomFor = null;
 	}
@@ -276,18 +276,18 @@
 	}
 </script>
 
-{#snippet addStayControl()}
-	{#if addingStay}
-		<form onsubmit={addStay} class="flex shrink-0 items-center gap-1" novalidate>
-			<label class="sr-only" for="new-stay-name">Stay name</label>
+{#snippet addStayForm()}
+	<form onsubmit={addStay} class="space-y-3 p-3" novalidate>
+		<div class="space-y-1.5">
+			<label class="text-xs font-medium" for="new-stay-name">Stay name</label>
 			<Input
 				id="new-stay-name"
 				name="name"
-				class="h-8 w-40 rounded-full px-3 text-sm sm:w-52"
+				class="h-9"
 				bind:ref={newStayInput}
 				bind:value={newStayName}
 				oninput={() => (stayError = '')}
-				placeholder="Stay name"
+				placeholder="e.g. Dhikala FRH"
 				autocomplete="off"
 				required
 				disabled={creatingStay}
@@ -300,286 +300,359 @@
 					}
 				}}
 			/>
-			<Button
-				type="submit"
-				size="icon-sm"
-				class="rounded-full"
-				aria-label="Save stay"
-				title="Save"
-				disabled={creatingStay}
-			>
-				<CheckIcon class="size-4" />
+			{#if stayError}
+				<p id="new-stay-error" class="text-sm text-destructive" role="alert">{stayError}</p>
+			{/if}
+		</div>
+		<div class="flex items-center gap-2">
+			<Button type="submit" size="sm" disabled={creatingStay}>
+				{creatingStay ? 'Saving…' : 'Save stay'}
 			</Button>
+			<Button type="button" variant="ghost" size="sm" disabled={creatingStay} onclick={closeNewStay}>
+				Cancel
+			</Button>
+		</div>
+	</form>
+{/snippet}
+
+<div class="space-y-6">
+	<header class="flex flex-wrap items-start justify-between gap-4">
+		<div class="min-w-0 max-w-2xl">
+			<h1 class="text-3xl font-bold tracking-tight">Stays</h1>
+			<p class="mt-2 text-sm text-muted-foreground">
+				Each stay groups its rooms. Archived stays and rooms stay visible for past bookings but
+				cannot be chosen for new ones.
+			</p>
+		</div>
+		<div class="flex shrink-0 flex-wrap items-center gap-2 self-start">
+			<p
+				class="mr-1 flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-3 py-1 text-xs text-muted-foreground"
+				aria-live="polite"
+			>
+				<span class="font-medium tabular-nums text-foreground">{stays.length}</span>
+				{stays.length === 1 ? 'stay' : 'stays'}
+				<span aria-hidden="true">·</span>
+				<span class="font-medium tabular-nums text-foreground">{roomTotal}</span>
+				{roomTotal === 1 ? 'room' : 'rooms'}
+			</p>
 			<Button
 				type="button"
 				variant="ghost"
-				size="icon-sm"
-				class="rounded-full"
-				aria-label="Cancel adding stay"
-				title="Cancel"
-				disabled={creatingStay}
-				onclick={closeNewStay}
+				size="icon"
+				class="text-muted-foreground"
+				aria-label="Refresh stays"
+				title="Refresh"
+				disabled={list.isFetching || busy}
+				onclick={() => void list.refetch()}
 			>
-				<XIcon class="size-4" />
+				<RefreshCwIcon class={list.isFetching ? 'animate-spin' : undefined} />
 			</Button>
-		</form>
-	{:else}
-		<Button
-			type="button"
-			variant="outline"
-			size="icon-sm"
-			class="shrink-0 rounded-full"
-			aria-label="Add stay"
-			title="Add stay"
-			disabled={busy}
-			onclick={() => void openNewStay()}
-		>
-			<PlusIcon />
-		</Button>
-	{/if}
-{/snippet}
+		</div>
+	</header>
 
-<Card.Root>
-	<Card.Content class="space-y-5">
-		<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-			<div class="min-w-0 max-w-2xl">
-				<h1 class="text-3xl font-bold tracking-tight">Stays</h1>
-				<p class="mt-2 text-muted-foreground">
-					Pick a stay to manage its rooms. Archived options stay visible for past bookings but
-					cannot be chosen for new ones.
-				</p>
+	<div aria-busy={busy || undefined}>
+		{#if list.isLoading}
+			<div class="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]" aria-label="Loading stays">
+				<div class="h-64 animate-pulse rounded-xl border border-border/60 bg-muted/30"></div>
+				<div class="space-y-4">
+					<div class="h-28 animate-pulse rounded-xl border border-border/60 bg-muted/30"></div>
+					<div class="h-64 animate-pulse rounded-xl border border-border/60 bg-muted/30"></div>
+				</div>
 			</div>
-			<div class="flex shrink-0 items-center gap-1 self-start sm:self-auto">
-				<p class="mr-1 text-sm text-muted-foreground" aria-live="polite">
-					{stays.length} {stays.length === 1 ? 'stay' : 'stays'}
-					<span aria-hidden="true">·</span>
-					{roomTotal} {roomTotal === 1 ? 'room' : 'rooms'}
-				</p>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					class="text-muted-foreground"
-					aria-label="Refresh stays"
-					title="Refresh"
-					disabled={list.isFetching || busy}
-					onclick={() => void list.refetch()}
-				>
-					<RefreshCwIcon class={list.isFetching ? 'animate-spin' : undefined} />
+		{:else if list.isError && !list.data}
+			<div class="rounded-xl border border-border/60 bg-card p-6">
+				<p class="text-sm text-destructive">The stays could not be loaded.</p>
+				<Button class="mt-3" variant="outline" size="sm" onclick={() => void list.refetch()}>
+					Retry
 				</Button>
 			</div>
-		</div>
-
-		<div aria-busy={busy || undefined}>
-			{#if list.isLoading}
-				<div class="space-y-5" aria-label="Loading stays">
-					<div class="flex gap-2">
-						{#each [0, 1, 2] as index (index)}
-							<div class="h-8 w-32 animate-pulse rounded-full bg-muted/60"></div>
-						{/each}
-					</div>
-					<div class="space-y-3 border-t border-border/60 pt-5">
-						<div class="h-6 w-52 animate-pulse rounded bg-muted"></div>
-						<div class="h-10 w-full animate-pulse rounded-lg bg-muted/50"></div>
-						<div class="h-10 w-full animate-pulse rounded-lg bg-muted/50"></div>
-					</div>
-				</div>
-			{:else if list.isError && !list.data}
-				<div class="flex flex-col items-start gap-3">
-					<p class="text-sm text-destructive">The stays could not be loaded.</p>
+		{:else}
+			{#if list.isError}
+				<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3">
+					<p class="text-sm text-destructive">Showing the last loaded stays. Refresh failed.</p>
 					<Button variant="outline" size="sm" onclick={() => void list.refetch()}>Retry</Button>
 				</div>
-			{:else}
-				{#if list.isError}
-					<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-						<p class="text-sm text-destructive">Showing the last loaded stays. Refresh failed.</p>
-						<Button variant="outline" size="sm" onclick={() => void list.refetch()}>Retry</Button>
-					</div>
-				{/if}
+			{/if}
 
-				{#if stays.length === 0}
-					<div class="flex items-center gap-2 border-b border-border/60 pb-3">
-						{@render addStayControl()}
-					</div>
-					{#if stayError}
-						<p id="new-stay-error" class="mt-2 text-sm text-destructive" role="alert">{stayError}</p>
+			{#if stays.length === 0}
+				<div class="rounded-xl border border-border/60 bg-card p-6">
+					{#if addingStay}
+						<h2 class="text-lg font-semibold">Add the first stay</h2>
+						<p class="mt-1 text-sm text-muted-foreground">
+							Rooms are added inside a stay after it exists.
+						</p>
+						<div class="mt-4 max-w-md">{@render addStayForm()}</div>
+					{:else}
+						<h2 class="text-lg font-semibold">No stays yet</h2>
+						<p class="mt-1 max-w-md text-sm text-muted-foreground">
+							Add the first stay so rooms can be assigned to bookings.
+						</p>
+						<Button class="mt-4" size="sm" onclick={() => void openNewStay()}>
+							<PlusIcon class="size-4" />
+							Add a stay
+						</Button>
 					{/if}
-					<Empty.Root class="mt-4 border">
-						<Empty.Header>
-							<Empty.Title>No stays yet</Empty.Title>
-							<Empty.Description>
-								Add the first stay so rooms can be assigned to bookings.
-							</Empty.Description>
-						</Empty.Header>
-						<Empty.Content>
-							<Button size="sm" onclick={() => void openNewStay()}>
-								<PlusIcon />
-								Add a stay
-							</Button>
-						</Empty.Content>
-					</Empty.Root>
-				{:else}
-					<Tabs.Root bind:value={selectedStayId} onValueChange={onTabChange} class="gap-0">
-						<div
-							class="flex items-center gap-2 border-b border-border/60 pb-3 {addingStay
-								? 'flex-wrap'
-								: ''}"
+				</div>
+			{:else}
+				<div class="grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start">
+					<section
+						class="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm"
+						aria-labelledby="stays-list-heading"
+					>
+						<header
+							class="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-4 py-3"
 						>
-							<Tabs.List
-								aria-label="Stays"
-								class="h-auto w-auto min-w-0 items-center justify-start gap-1.5 overflow-x-auto rounded-none bg-transparent p-0"
+							<h2
+								id="stays-list-heading"
+								class="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
 							>
-								{#each stays as stay (stay.id)}
-									<Tabs.Trigger
-										value={stay.id}
-										disabled={busy}
-										class="h-8 flex-none gap-1.5 rounded-full border border-border/70 bg-secondary/30 px-3 text-sm font-medium text-foreground hover:bg-secondary/60 data-active:border-primary data-active:bg-primary data-active:text-primary-foreground dark:data-active:border-primary dark:data-active:bg-primary dark:data-active:text-primary-foreground
-											{stay.archived_at && selectedStayId !== stay.id
-											? 'border-dashed text-muted-foreground'
-											: ''}"
-									>
-										<span class="max-w-48 truncate">{stay.name}</span>
-										{#if stay.archived_at}
-											<span class="text-[11px] font-normal opacity-80">Archived</span>
-										{:else}
-											<span class="flex items-center gap-1 text-xs font-normal opacity-70 tabular-nums">
-												<span aria-hidden="true">·</span>
-												{stay.rooms.length}
-												<span class="sr-only">rooms</span>
-											</span>
-										{/if}
-									</Tabs.Trigger>
-								{/each}
-							</Tabs.List>
-							{@render addStayControl()}
-						</div>
-						{#if stayError}
-							<p id="new-stay-error" class="mt-2 text-sm text-destructive" role="alert">{stayError}</p>
-						{/if}
-
-						{#each stays as stay (stay.id)}
-							<Tabs.Content value={stay.id} class="pt-4">
-								{#if rename?.kind === 'stay' && rename.stayId === stay.id}
-									<form
-										onsubmit={submitRename}
-										class="flex flex-col gap-2 sm:max-w-lg sm:flex-row sm:items-start"
-										novalidate
-									>
-										<div class="min-w-0 flex-1">
-											<label class="sr-only" for={`rename-stay-${stay.id}`}>Stay name</label>
-											<Input
-												id={`rename-stay-${stay.id}`}
-												name="name"
-												bind:ref={renameInput}
-												bind:value={rename.value}
-												required
-												disabled={rename.saving}
-												aria-invalid={rename.error ? 'true' : undefined}
-												aria-describedby={rename.error ? `rename-stay-error-${stay.id}` : undefined}
-												onkeydown={(event) => {
-													if (event.key === 'Escape') {
-														event.preventDefault();
-														cancelRename();
-													}
-												}}
+								Stays
+							</h2>
+							<span
+								class="rounded-full bg-secondary/70 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground"
+								>{stays.length}</span
+							>
+						</header>
+						<nav class="space-y-1 p-2" aria-label="Stays">
+							{#each stays as stay (stay.id)}
+								{@const selected = selectedStayId === stay.id}
+								<button
+									type="button"
+									onclick={() => selectStay(stay.id)}
+									disabled={busy}
+									aria-current={selected ? 'true' : undefined}
+									class="group relative flex w-full flex-col gap-1 rounded-lg border px-2.5 py-2 text-left outline-none transition-colors before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50 {selected
+										? 'border-primary/40 bg-primary/10 before:bg-primary'
+										: 'border-transparent hover:bg-muted/40'}"
+								>
+									<span class="flex w-full items-center justify-between gap-2">
+										<span class="flex min-w-0 items-center gap-2">
+											<Building2Icon
+												class="size-4 shrink-0 {selected
+													? 'text-primary'
+													: 'text-muted-foreground'}"
+												aria-hidden="true"
 											/>
-											{#if rename.error}
-												<p id={`rename-stay-error-${stay.id}`} class="mt-1.5 text-sm text-destructive" role="alert">
-													{rename.error}
-												</p>
-											{/if}
-										</div>
-										<div class="flex shrink-0 items-center gap-1">
-											<Button type="submit" disabled={rename.saving}>
-												{rename.saving ? 'Saving…' : 'Save'}
-											</Button>
-											<Button type="button" variant="ghost" disabled={rename.saving} onclick={cancelRename}>
-												Cancel
-											</Button>
+											<span
+												class="truncate text-sm font-medium {stay.archived_at
+													? 'text-muted-foreground'
+													: ''}"
+											>
+												{stay.name}
+											</span>
+										</span>
+										{#if stay.archived_at}
+											<Badge variant="outline" class="shrink-0 font-normal">Archived</Badge>
+										{/if}
+									</span>
+									<span class="pl-6 text-xs text-muted-foreground">
+										{stay.rooms.length}
+										{stay.rooms.length === 1 ? 'room' : 'rooms'}
+									</span>
+								</button>
+							{/each}
+						</nav>
+						{#if addingStay}
+							<div class="border-t border-border/60">{@render addStayForm()}</div>
+						{:else}
+							<div class="border-t border-border/60 p-1.5">
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									class="w-full justify-start text-muted-foreground"
+									disabled={busy}
+									onclick={() => void openNewStay()}
+								>
+									<PlusIcon class="size-4" />
+									Add stay
+								</Button>
+							</div>
+						{/if}
+					</section>
+
+					<div class="min-w-0 space-y-4">
+						{#if selectedStay}
+							<section
+								class="overflow-hidden rounded-2xl border border-t-2 border-border/60 border-t-primary/40 bg-card shadow-sm"
+								aria-labelledby="selected-stay-heading"
+							>
+								{#if rename?.kind === 'stay' && rename.stayId === selectedStay.id}
+									<form onsubmit={submitRename} class="space-y-3 p-5" novalidate>
+										<label class="text-sm font-medium" for={`rename-stay-${selectedStay.id}`}>
+											Stay name
+										</label>
+										<div class="flex max-w-lg flex-col gap-2 sm:flex-row sm:items-start">
+											<div class="min-w-0 flex-1">
+												<Input
+													id={`rename-stay-${selectedStay.id}`}
+													name="name"
+													bind:ref={renameInput}
+													bind:value={rename.value}
+													required
+													disabled={rename.saving}
+													aria-invalid={rename.error ? 'true' : undefined}
+													aria-describedby={rename.error
+														? `rename-stay-error-${selectedStay.id}`
+														: undefined}
+													onkeydown={(event) => {
+														if (event.key === 'Escape') {
+															event.preventDefault();
+															cancelRename();
+														}
+													}}
+												/>
+												{#if rename.error}
+													<p
+														id={`rename-stay-error-${selectedStay.id}`}
+														class="mt-1.5 text-sm text-destructive"
+														role="alert"
+													>
+														{rename.error}
+													</p>
+												{/if}
+											</div>
+											<div class="flex shrink-0 items-center gap-1">
+												<Button type="submit" disabled={rename.saving}>
+													{rename.saving ? 'Saving…' : 'Save'}
+												</Button>
+												<Button
+													type="button"
+													variant="ghost"
+													disabled={rename.saving}
+													onclick={cancelRename}
+												>
+													Cancel
+												</Button>
+											</div>
 										</div>
 									</form>
 								{:else}
-									<div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+									<header class="flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
 										<div class="min-w-0">
-											<div class="flex flex-wrap items-center gap-2">
-												<h2 class="truncate text-xl font-semibold">{stay.name}</h2>
-												{#if stay.archived_at}
+											<p
+												class="flex items-center gap-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
+											>
+												<span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+												Stay
+											</p>
+											<div class="mt-1.5 flex flex-wrap items-center gap-2">
+												<h2 id="selected-stay-heading" class="truncate text-2xl font-semibold">
+													{selectedStay.name}
+												</h2>
+												{#if selectedStay.archived_at}
 													<Badge variant="secondary" class="font-normal">Archived</Badge>
 												{/if}
 											</div>
-											<p class="mt-0.5 text-sm text-muted-foreground">
-												{stay.rooms.length}
-												{stay.rooms.length === 1 ? 'room' : 'rooms'}
-												{#if stay.archived_at}
-													<span aria-hidden="true">·</span> unavailable for new bookings
+											<p class="mt-2 flex flex-wrap items-center gap-2">
+												<span
+													class="rounded-full bg-secondary/60 px-2.5 py-0.5 text-xs font-medium text-foreground"
+												>
+													{selectedStay.rooms.length}
+													{selectedStay.rooms.length === 1 ? 'room' : 'rooms'}
+												</span>
+												{#if selectedStay.archived_at}
+													<span class="text-xs text-muted-foreground">
+														Unavailable for new bookings
+													</span>
 												{/if}
 											</p>
 										</div>
 										<div class="flex shrink-0 items-center gap-1">
 											<Button
-												id={`stay-rename-${stay.id}`}
+												id={`stay-rename-${selectedStay.id}`}
 												type="button"
 												variant="ghost"
 												size="sm"
 												class="text-muted-foreground"
-												disabled={busy || addingRoomFor === stay.id}
-												onclick={() => void startRename('stay', stay)}
+												disabled={busy || addingRoomFor === selectedStay.id}
+												onclick={() => void startRename('stay', selectedStay)}
 											>
 												<PencilIcon class="size-3.5" />
 												Rename
 											</Button>
-											{#if !stay.archived_at && addingRoomFor !== stay.id}
-												<Button
-													id={`add-room-${stay.id}`}
-													type="button"
-													variant="outline"
-													size="sm"
-													disabled={busy}
-													onclick={() => void openAddRoom(stay.id)}
-												>
-													<PlusIcon />
-													Add room
-												</Button>
-											{/if}
-											{#if !stay.archived_at}
+											{#if !selectedStay.archived_at}
 												<Button
 													type="button"
 													variant="ghost"
 													size="icon-sm"
 													class="text-muted-foreground hover:text-destructive"
-													aria-label={`Archive ${stay.name}`}
-													title="Archive"
-													disabled={busy || addingRoomFor === stay.id}
-													onclick={() => askArchive('stay', stay)}
+													aria-label={`Archive ${selectedStay.name}`}
+													title="Archive stay"
+													disabled={busy || addingRoomFor === selectedStay.id}
+													onclick={() => askArchive('stay', selectedStay)}
 												>
 													<ArchiveIcon />
 												</Button>
 											{/if}
 										</div>
-									</div>
+									</header>
 								{/if}
+							</section>
 
-								{#if stay.rooms.length > 0}
-									<ul class="mt-4 divide-y divide-border/60 border-t border-border/60">
-										{#each stay.rooms as room (room.id)}
-											<li class="flex min-h-11 items-center justify-between gap-3 py-1.5">
+							<section
+								class="overflow-hidden rounded-2xl border border-border/50 bg-card shadow-sm"
+								aria-labelledby="rooms-heading"
+							>
+								<header
+									class="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/15 px-5 py-3.5"
+								>
+									<div class="flex items-start gap-3">
+										<span
+											class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
+											aria-hidden="true"
+										>
+											<DoorOpenIcon class="size-4" />
+										</span>
+										<div>
+											<h3 id="rooms-heading" class="text-sm font-semibold">Rooms</h3>
+											<p class="mt-0.5 text-xs text-muted-foreground">
+												Rooms available under {selectedStay.name}.
+											</p>
+										</div>
+									</div>
+									{#if !selectedStay.archived_at && addingRoomFor !== selectedStay.id}
+										<Button
+											id={`add-room-${selectedStay.id}`}
+											type="button"
+											variant="outline"
+											size="sm"
+											disabled={busy}
+											onclick={() => void openAddRoom(selectedStay.id)}
+										>
+											<PlusIcon class="size-4" />
+											Add room
+										</Button>
+									{/if}
+								</header>
+
+								{#if selectedStay.rooms.length > 0}
+									<ul class="space-y-1 p-2">
+										{#each selectedStay.rooms as room (room.id)}
+											<li
+												class="flex min-h-14 items-center justify-between gap-3 rounded-lg border border-transparent px-2.5 py-2 transition-colors hover:border-border/60 hover:bg-muted/20"
+											>
 												{#if rename?.kind === 'room' && rename.roomId === room.id}
 													<form
 														onsubmit={submitRename}
 														class="flex min-w-0 flex-1 items-center gap-1.5"
 														novalidate
 													>
-														<label class="sr-only" for={`rename-room-${room.id}`}>Room name</label>
+														<label class="sr-only" for={`rename-room-${room.id}`}>
+															Room name
+														</label>
 														<Input
 															id={`rename-room-${room.id}`}
 															name="name"
-															class="h-8 max-w-xs flex-1 rounded-full px-3 text-sm"
+															class="h-9 max-w-xs flex-1"
 															bind:ref={renameInput}
 															bind:value={rename.value}
 															required
 															disabled={rename.saving}
 															aria-invalid={rename.error ? 'true' : undefined}
-															aria-describedby={rename.error ? `rename-room-error-${stay.id}` : undefined}
+															aria-describedby={rename.error
+																? `rename-room-error-${selectedStay.id}`
+																: undefined}
 															onkeydown={(event) => {
 																if (event.key === 'Escape') {
 																	event.preventDefault();
@@ -590,7 +663,6 @@
 														<Button
 															type="submit"
 															size="icon-sm"
-															class="rounded-full"
 															aria-label="Save room name"
 															title="Save"
 															disabled={rename.saving}
@@ -601,7 +673,6 @@
 															type="button"
 															variant="ghost"
 															size="icon-sm"
-															class="rounded-full"
 															aria-label="Cancel rename"
 															title="Cancel"
 															disabled={rename.saving}
@@ -611,97 +682,133 @@
 														</Button>
 													</form>
 												{:else}
-													<span class="flex min-w-0 items-center gap-2">
-														<DoorOpenIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-														<span class="truncate text-sm {room.archived_at ? 'text-muted-foreground' : ''}">
-															{room.name}
+													<div class="flex min-w-0 items-center gap-3">
+														<span
+															class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60"
+															aria-hidden="true"
+														>
+															<DoorOpenIcon class="size-4" />
 														</span>
-														{#if room.archived_at}
-															<Badge variant="outline" class="shrink-0 font-normal">Archived</Badge>
-														{/if}
-													</span>
-													<DropdownMenu.Root>
-														<DropdownMenu.Trigger>
-															{#snippet child({ props })}
-																<Button
-																	{...props}
-																	id={`room-actions-${room.id}`}
-																	type="button"
-																	variant="ghost"
-																	size="icon-sm"
-																	class="shrink-0 text-muted-foreground"
-																	aria-label={`Actions for ${room.name}`}
-																	disabled={busy}
-																>
-																	<EllipsisIcon />
-																</Button>
-															{/snippet}
-														</DropdownMenu.Trigger>
-														<DropdownMenu.Content align="end" class="w-40">
-															<DropdownMenu.Item
-																disabled={busy}
-																onSelect={() => void startRename('room', stay, room)}
+														<div class="min-w-0">
+															<p
+																class="truncate text-sm font-medium {room.archived_at
+																	? 'text-muted-foreground'
+																	: ''}"
 															>
-																<PencilIcon />
-																Rename
-															</DropdownMenu.Item>
-															{#if !stay.archived_at && !room.archived_at}
-																<DropdownMenu.Item
-																	variant="destructive"
-																	disabled={busy}
-																	onSelect={() => askArchive('room', stay, room)}
-																>
-																	<ArchiveIcon />
-																	Archive
-																</DropdownMenu.Item>
+																{room.name}
+															</p>
+															{#if room.archived_at}
+																<p class="text-xs text-muted-foreground">
+																	Archived · unavailable for new bookings
+																</p>
 															{/if}
-														</DropdownMenu.Content>
-													</DropdownMenu.Root>
+														</div>
+													</div>
+													<div class="flex shrink-0 items-center gap-1.5">
+														{#if room.archived_at}
+															<Badge variant="outline" class="font-normal">Archived</Badge>
+														{/if}
+														<DropdownMenu.Root>
+															<DropdownMenu.Trigger>
+																{#snippet child({ props })}
+																	<Button
+																		{...props}
+																		id={`room-actions-${room.id}`}
+																		type="button"
+																		variant="ghost"
+																		size="icon-sm"
+																		class="shrink-0 text-muted-foreground"
+																		aria-label={`Actions for ${room.name}`}
+																		disabled={busy}
+																	>
+																		<EllipsisIcon />
+																	</Button>
+																{/snippet}
+															</DropdownMenu.Trigger>
+															<DropdownMenu.Content align="end" class="w-40">
+																<DropdownMenu.Item
+																	disabled={busy}
+																	onSelect={() => void startRename('room', selectedStay, room)}
+																>
+																	<PencilIcon />
+																	Rename
+																</DropdownMenu.Item>
+																{#if !selectedStay.archived_at && !room.archived_at}
+																	<DropdownMenu.Item
+																		variant="destructive"
+																		disabled={busy}
+																		onSelect={() => askArchive('room', selectedStay, room)}
+																	>
+																		<ArchiveIcon />
+																		Archive
+																	</DropdownMenu.Item>
+																{/if}
+															</DropdownMenu.Content>
+														</DropdownMenu.Root>
+													</div>
 												{/if}
 											</li>
 										{/each}
 									</ul>
-									{#if rename?.kind === 'room' && rename.stayId === stay.id && rename.error}
-										<p id={`rename-room-error-${stay.id}`} class="mt-1.5 text-sm text-destructive" role="alert">
+									{#if rename?.kind === 'room' && rename.stayId === selectedStay.id && rename.error}
+										<p
+											id={`rename-room-error-${selectedStay.id}`}
+											class="px-4 pb-3 text-sm text-destructive"
+											role="alert"
+										>
 											{rename.error}
 										</p>
 									{/if}
-								{:else if addingRoomFor !== stay.id}
-									<p class="mt-4 border-t border-border/60 pt-4 text-sm text-muted-foreground">
-										No rooms yet. Use Add room to create the first one.
-									</p>
+								{:else}
+									<div class="flex flex-col items-center justify-center gap-2 px-5 py-10 text-center">
+										<span
+											class="grid size-10 place-items-center rounded-full bg-muted/50 text-muted-foreground"
+											aria-hidden="true"
+										>
+											<DoorOpenIcon class="size-4" />
+										</span>
+										<p class="text-sm font-medium">No rooms yet</p>
+										<p class="text-xs text-muted-foreground">
+											Add the first room to this stay.
+										</p>
+									</div>
 								{/if}
 
-								{#if addingRoomFor === stay.id}
-									<div class="mt-4 rounded-xl border border-dashed border-border/70 bg-muted/20 p-3.5">
-										<p class="text-sm font-medium">Add a room to {stay.name}</p>
+								{#if addingRoomFor === selectedStay.id}
+									<div class="border-t border-border/50 bg-muted/10 p-4">
+										<p class="text-sm font-medium">New room in {selectedStay.name}</p>
 										<p class="mt-0.5 text-xs text-muted-foreground">
 											It becomes available in the booking room picker.
 										</p>
 										<form
-											onsubmit={(event) => addRoom(event, stay)}
-											class="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-start"
+											onsubmit={(event) => addRoom(event, selectedStay)}
+											class="mt-3 flex max-w-lg flex-col gap-2 sm:flex-row sm:items-start"
 											novalidate
 										>
-											<div class="min-w-0 flex-1 sm:max-w-xs">
-												<label class="sr-only" for={`new-room-name-${stay.id}`}>
-													Room name for {stay.name}
+											<div class="min-w-0 flex-1">
+												<label class="sr-only" for={`new-room-name-${selectedStay.id}`}>
+													Room name for {selectedStay.name}
 												</label>
 												<Input
-													id={`new-room-name-${stay.id}`}
+													id={`new-room-name-${selectedStay.id}`}
 													name="name"
 													bind:ref={roomInput}
-													value={roomNames[stay.id] ?? ''}
+													value={roomNames[selectedStay.id] ?? ''}
 													oninput={(event) => {
-														roomNames = { ...roomNames, [stay.id]: event.currentTarget.value };
-														roomErrors = { ...roomErrors, [stay.id]: '' };
+														roomNames = {
+															...roomNames,
+															[selectedStay.id]: event.currentTarget.value
+														};
+														roomErrors = { ...roomErrors, [selectedStay.id]: '' };
 													}}
 													placeholder="Room name"
 													autocomplete="off"
 													required
-													disabled={creatingRoomFor === stay.id}
-													aria-invalid={roomErrors[stay.id] ? 'true' : undefined}
-													aria-describedby={roomErrors[stay.id] ? `new-room-error-${stay.id}` : undefined}
+													disabled={creatingRoomFor === selectedStay.id}
+													aria-invalid={roomErrors[selectedStay.id] ? 'true' : undefined}
+													aria-describedby={roomErrors[selectedStay.id]
+														? `new-room-error-${selectedStay.id}`
+														: undefined}
 													onkeydown={(event) => {
 														if (event.key === 'Escape') {
 															event.preventDefault();
@@ -709,20 +816,23 @@
 														}
 													}}
 												/>
-												{#if roomErrors[stay.id]}
-													<p id={`new-room-error-${stay.id}`} class="mt-1.5 text-sm text-destructive">
-														{roomErrors[stay.id]}
+												{#if roomErrors[selectedStay.id]}
+													<p
+														id={`new-room-error-${selectedStay.id}`}
+														class="mt-1.5 text-sm text-destructive"
+													>
+														{roomErrors[selectedStay.id]}
 													</p>
 												{/if}
 											</div>
 											<div class="flex items-center gap-1">
-												<Button type="submit" disabled={creatingRoomFor === stay.id}>
-													{creatingRoomFor === stay.id ? 'Adding…' : 'Add room'}
+												<Button type="submit" disabled={creatingRoomFor === selectedStay.id}>
+													{creatingRoomFor === selectedStay.id ? 'Adding…' : 'Add room'}
 												</Button>
 												<Button
 													type="button"
 													variant="ghost"
-													disabled={creatingRoomFor === stay.id}
+													disabled={creatingRoomFor === selectedStay.id}
 													onclick={() => void closeAddRoom()}
 												>
 													Cancel
@@ -731,14 +841,14 @@
 										</form>
 									</div>
 								{/if}
-							</Tabs.Content>
-						{/each}
-					</Tabs.Root>
-				{/if}
+							</section>
+						{/if}
+					</div>
+				</div>
 			{/if}
-		</div>
-	</Card.Content>
-</Card.Root>
+		{/if}
+	</div>
+</div>
 
 <AlertDialog.Root bind:open={archiveOpen}>
 	<AlertDialog.Content>
