@@ -5,6 +5,7 @@
 	import BookingDocuments from '#lib/components/bookings/booking-documents.svelte';
 	import BookingOverview from '#lib/components/bookings/booking-overview.svelte';
 	import PassengerIdentity from '#lib/components/bookings/passenger-identity.svelte';
+	import BookingKindBadge from '#lib/components/bookings/booking-kind-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -126,7 +127,10 @@
 {/snippet}
 
 <div class="space-y-4">
-	<h1 class="text-xl font-semibold">{booking.name}</h1>
+	<div class="flex items-center gap-2">
+		<h1 class="min-w-0 break-words text-xl font-semibold">{booking.name}</h1>
+		<BookingKindBadge kind={booking.kind} />
+	</div>
 
 	<BookingOverview {booking} {agentName} {passengerActions} />
 

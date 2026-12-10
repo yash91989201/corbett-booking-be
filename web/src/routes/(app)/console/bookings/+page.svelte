@@ -56,6 +56,7 @@
   import { bookingStatusLabels } from "#lib/booking.js";
   import BookingNameLink from "./_components/booking-name-link.svelte";
   import BookingRowActions from "./_components/booking-row-actions.svelte";
+  import BookingTestDialog from "./_components/booking-test-dialog.svelte";
 
   const queryClient = useQueryClient();
   const accountId = $derived(session.account?.user.id ?? "");
@@ -109,6 +110,8 @@
   let selectedIds = $state<string[]>([]);
   let reassignTargets = $state<BookingSummary[]>([]);
   let reassignOpen = $state(false);
+  let testTarget = $state<BookingSummary | null>(null);
+  let testOpen = $state(false);
   let targetAgentId = $state("");
   let deleteTargets = $state<BookingSummary[]>([]);
   let deleteOpen = $state(false);
@@ -259,6 +262,14 @@
     reassignOpen = true;
   }
 
+  function askCreateTest(booking: BookingSummary) {
+    if (mutating) {
+      return;
+    }
+    testTarget = booking;
+    testOpen = true;
+  }
+
   function confirmReassign() {
     if (targetAgentId === "" || reassignTargets.length === 0 || mutating) {
       return;
@@ -397,6 +408,7 @@
             booking: info.row.original,
             disabled: mutating,
             onReassign: (booking) => askReassign([booking]),
+            onCreateTest: (booking) => askCreateTest(booking),
             onDelete: (booking) => askDelete([booking]),
           }),
       },
@@ -784,6 +796,7 @@
                         disabled={mutating}
                         onReassign={(target) => askReassign([target])}
                         onDelete={(target) => askDelete([target])}
+                        onCreateTest={(target) => askCreateTest(target)}
                       />
                     </div>
                   </div>
@@ -930,3 +943,15 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<BookingTestDialog
+  booking={testTarget}
+  agents={agentList}
+  bind:open={testOpen}
+  onCreated={async (id) => {
+    await queryClient.invalidateQueries({
+      queryKey: bookingsQueryKey("admin", accountId),
+    });
+    await goto(`/console/bookings/${encodeURIComponent(id)}`);
+  }}
+/>

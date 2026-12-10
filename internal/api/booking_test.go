@@ -349,7 +349,7 @@ func TestBookingHTTPSummaryRedaction(t *testing.T) {
 			if err := json.Unmarshal(listed.Body.Bytes(), &page); err != nil {
 				t.Fatalf("decode list: %v", err)
 			}
-			want := map[string]bool{"id": true, "name": true, "agent_id": true, "status": true, "booking_type": true, "scheduled_at": true}
+			want := map[string]bool{"id": true, "name": true, "agent_id": true, "status": true, "kind": true, "booking_type": true, "scheduled_at": true}
 			if caller.admin {
 				want["config_revision"] = true
 			}

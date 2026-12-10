@@ -14,10 +14,13 @@ import (
 )
 
 type bookingFixture struct {
-	b         *model.Booking
-	d         *model.BookingDetails
-	p         []model.BookingPassenger
-	lastPatch repository.BookingPatch
+	b              *model.Booking
+	d              *model.BookingDetails
+	p              []model.BookingPassenger
+	lastPatch      repository.BookingPatch
+	lastTest       *model.Booking
+	lastTestDocs   []*model.BookingDocument
+	lastSourceDocs []repository.SourceDocument
 }
 
 func (f *bookingFixture) Create(b *model.Booking, d *model.BookingDetails, p []model.BookingPassenger, documents []*model.BookingDocument) error {
@@ -35,6 +38,13 @@ func (f *bookingFixture) Create(b *model.Booking, d *model.BookingDetails, p []m
 			}
 		}
 	}
+	return nil
+}
+func (f *bookingFixture) CreateTest(sourceID string, expectedRevision int64, expectedDocuments []repository.SourceDocument, b *model.Booking, d *model.BookingDetails, p []model.BookingPassenger, documents []*model.BookingDocument) error {
+	f.b, f.d, f.p = b, d, p
+	f.lastTest = b
+	f.lastTestDocs = documents
+	f.lastSourceDocs = expectedDocuments
 	return nil
 }
 func (f *bookingFixture) Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {

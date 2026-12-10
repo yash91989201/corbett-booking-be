@@ -52,7 +52,8 @@ export interface StaffAccountAnswer {
 	account: StaffAccount;
 }
 
-export type BookingStatus = 'CREATED' | 'STARTED' | 'BOOKING' | 'FAILED' | 'PERMIT';
+export type BookingStatus = 'CREATED' | 'STARTED' | 'BOOKING' | 'FAILED' | 'PERMIT' | 'TEST_COMPLETED';
+export type BookingKind = 'REAL' | 'TEST';
 export type BookingType = 'indian' | 'foreigner';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHERS';
 export type TouristType = 'INDIA_SAARC_OCI' | 'FOREIGNER' | 'STUDENT';
@@ -172,6 +173,7 @@ export interface BookingSummary {
 	booking_type: BookingType | null;
 	agent_id: string | null;
 	status: BookingStatus;
+	kind: BookingKind;
 	scheduled_at: string;
 	config_revision?: number;
 }
@@ -183,6 +185,7 @@ export interface BookingDetail {
 	agent_id: string | null;
 	status: BookingStatus;
 	scheduled_at: string;
+	kind: BookingKind;
 	settings: BookingSettings;
 	details: BookingDetails;
 	pax_count: PaxCounts;

@@ -15,7 +15,8 @@ export const bookingStatusLabels: Record<BookingStatus, string> = {
 	STARTED: 'Started',
 	BOOKING: 'Booking',
 	FAILED: 'Failed',
-	PERMIT: 'Permit'
+	PERMIT: 'Permit',
+	TEST_COMPLETED: 'Test completed'
 };
 
 export const bookingTypeLabels: Record<BookingType, string> = {

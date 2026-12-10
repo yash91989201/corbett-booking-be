@@ -324,6 +324,22 @@ func (s *BookingService) discardDocument(document *model.BookingDocument) {
 	}
 }
 
+// markAttachedDocuments reflects committed attachments on the response rows.
+func markAttachedDocuments(passengers []model.BookingPassenger, documents []*model.BookingDocument) {
+	for _, document := range documents {
+		for i := range passengers {
+			if document.PassengerID == nil || passengers[i].ID != *document.PassengerID {
+				continue
+			}
+			if document.Side == model.DocumentSideFront {
+				passengers[i].Documents.Front = true
+			} else {
+				passengers[i].Documents.Back = true
+			}
+		}
+	}
+}
+
 func findPassenger(passengers []model.BookingPassenger, id string) (model.BookingPassenger, bool) {
 	for _, passenger := range passengers {
 		if passenger.ID == id {

@@ -10,11 +10,20 @@ import (
 type BookingStatus string
 
 const (
-	BookingStatusCreated BookingStatus = "CREATED"
-	BookingStatusStarted BookingStatus = "STARTED"
-	BookingStatusBooking BookingStatus = "BOOKING"
-	BookingStatusFailed  BookingStatus = "FAILED"
-	BookingStatusPermit  BookingStatus = "PERMIT"
+	BookingStatusCreated       BookingStatus = "CREATED"
+	BookingStatusStarted       BookingStatus = "STARTED"
+	BookingStatusBooking       BookingStatus = "BOOKING"
+	BookingStatusFailed        BookingStatus = "FAILED"
+	BookingStatusPermit        BookingStatus = "PERMIT"
+	BookingStatusTestCompleted BookingStatus = "TEST_COMPLETED"
+)
+
+// BookingKind separates a real booking from its dry-run copies.
+type BookingKind string
+
+const (
+	BookingKindReal BookingKind = "REAL"
+	BookingKindTest BookingKind = "TEST"
 )
 
 type Gender string
@@ -76,6 +85,8 @@ type Booking struct {
 	AgentWhatsAppNumber *string         `db:"agent_whatsapp_number" json:"-"`
 	CreatedByAdminID    string          `db:"created_by_admin_id" json:"-"`
 	Status              BookingStatus   `db:"status" json:"status"`
+	Kind                BookingKind     `db:"kind" json:"kind"`
+	SourceBookingID     *string         `db:"source_booking_id" json:"-"`
 	BookingType         *BookingType    `db:"booking_type" json:"booking_type"`
 	ScheduledAt         time.Time       `db:"scheduled_at" json:"scheduled_at"`
 	Settings            BookingSettings `db:"settings" json:"settings"`

@@ -28,6 +28,7 @@ type BookingDocumentRepository interface {
 	Finalize(bookingID, documentID, passengerID string, expectedRevision int64, identity PassengerIdentity, actor model.ChangeActor) error
 	Detach(bookingID, passengerID string, side model.DocumentSide, expectedRevision int64, actor model.ChangeActor) error
 	Get(bookingID, passengerID string, side model.DocumentSide) (*model.BookingDocument, error)
+	List(bookingID string) ([]model.BookingDocument, error)
 	CleanupCandidates(stagingBefore time.Time, limit int) ([]model.BookingDocument, error)
 	ClaimCandidate(id string, stagingBefore time.Time) (objectKey string, claimed bool, err error)
 	DeleteCandidate(id string) error
@@ -231,6 +232,20 @@ func (r *bookingDocumentRepository) Get(bookingID, passengerID string, side mode
 		return nil, err
 	}
 	return document, nil
+}
+
+func (r *bookingDocumentRepository) List(bookingID string) ([]model.BookingDocument, error) {
+	documents := []model.BookingDocument{}
+	err := r.db.Select(&documents, `
+		SELECT documents.id, documents.passenger_id, documents.side, documents.object_key,
+			documents.media_type, documents.size, documents.state, documents.expires_at,
+			documents.created_at, documents.updated_at
+		FROM booking_documents AS documents
+		JOIN booking_passengers AS passengers ON passengers.id = documents.passenger_id
+		WHERE passengers.booking_id = $1 AND documents.state = 'ATTACHED'
+		ORDER BY documents.id
+	`, bookingID)
+	return documents, err
 }
 
 func (r *bookingDocumentRepository) CleanupCandidates(stagingBefore time.Time, limit int) ([]model.BookingDocument, error) {

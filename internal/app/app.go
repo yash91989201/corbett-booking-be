@@ -59,6 +59,7 @@ func New(cfg *config.Config) (*App, error) {
 	bookings.UseChangeHistory(repository.NewBookingChangeRepository(database))
 	bookings.UseRunRecords(repository.NewBookingRunRepository(database))
 	bookings.UseOTPReuse(cfg.BookingOTPReuseApproved)
+	bookings.UseDryRun(cfg.BookingDryRunApproved)
 	cleanupContext, cleanupCancel := context.WithCancel(context.Background())
 	bookings.StartCleanup(cleanupContext, 10*time.Minute)
 	application := &App{

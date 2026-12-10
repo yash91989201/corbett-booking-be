@@ -79,6 +79,16 @@ func (f *documentFixture) Get(bookingID, passengerID string, side model.Document
 	return document, nil
 }
 
+func (f *documentFixture) List(bookingID string) ([]model.BookingDocument, error) {
+	documents := []model.BookingDocument{}
+	for _, document := range f.attached {
+		if document.PassengerID != nil {
+			documents = append(documents, *document)
+		}
+	}
+	return documents, nil
+}
+
 func (f *documentFixture) CleanupCandidates(time.Time, int) ([]model.BookingDocument, error) {
 	return append([]model.BookingDocument(nil), f.candidates...), nil
 }

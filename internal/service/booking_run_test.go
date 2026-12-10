@@ -12,13 +12,15 @@ import (
 )
 
 type runFixture struct {
-	status      model.BookingStatus
-	result      *model.BookingResult
-	logs        []model.BookingRunLog
-	completeErr error
+	status        model.BookingStatus
+	result        *model.BookingResult
+	logs          []model.BookingRunLog
+	completeErr   error
+	lastAllowTest bool
 }
 
-func (f *runFixture) Transition(id string, next model.BookingStatus) error {
+func (f *runFixture) Transition(id string, next model.BookingStatus, allowTest bool) error {
+	f.lastAllowTest = allowTest
 	f.status = next
 	return nil
 }
@@ -29,6 +31,11 @@ func (f *runFixture) Complete(id string, result model.BookingResult) error {
 	}
 	f.result = &result
 	f.status = model.BookingStatusPermit
+	return nil
+}
+
+func (f *runFixture) CompleteTest(id string) error {
+	f.status = model.BookingStatusTestCompleted
 	return nil
 }
 
@@ -192,5 +199,41 @@ func TestBookingRunLogsAuthorizationAndPagination(t *testing.T) {
 	var fields BookingFieldErrors
 	if _, err := s.Logs(admin, b.ID, "", 101); !errors.As(err, &fields) {
 		t.Fatalf("limit error = %v", err)
+	}
+}
+
+func TestBookingRunDryRunGate(t *testing.T) {
+	cipher := changeTestCipher(t)
+	f := &bookingFixture{}
+	b := seedChangeBooking(t, cipher, f)
+	runs := &runFixture{status: model.BookingStatusCreated}
+	s := NewBookingService(f, cipher)
+	s.UseRunRecords(runs)
+
+	if err := s.TransitionRun(b.ID, model.BookingStatusStarted); err != nil {
+		t.Fatalf("TransitionRun() error = %v", err)
+	}
+	if runs.lastAllowTest {
+		t.Fatal("transition allowed a test before dry-run approval")
+	}
+	if err := s.CompleteTestRun(b.ID); !errors.Is(err, repository.ErrBookingTestRun) {
+		t.Fatalf("unapproved CompleteTestRun() error = %v", err)
+	}
+	if runs.status == model.BookingStatusTestCompleted {
+		t.Fatal("unapproved completion changed the status")
+	}
+
+	s.UseDryRun(true)
+	if err := s.TransitionRun(b.ID, model.BookingStatusBooking); err != nil {
+		t.Fatalf("approved TransitionRun() error = %v", err)
+	}
+	if !runs.lastAllowTest {
+		t.Fatal("approved transition did not reach the repository")
+	}
+	if err := s.CompleteTestRun(b.ID); err != nil {
+		t.Fatalf("CompleteTestRun() error = %v", err)
+	}
+	if runs.status != model.BookingStatusTestCompleted || runs.result != nil {
+		t.Fatalf("completed test = %s, result = %#v", runs.status, runs.result)
 	}
 }

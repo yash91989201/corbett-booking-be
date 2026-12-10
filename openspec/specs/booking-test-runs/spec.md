@@ -1,17 +1,21 @@
-# Spec Delta
+# Booking test runs Specification
 
 ## Purpose
 
 Let staff rehearse a scheduled booking with an isolated dry run using a copy of its configuration.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Admins schedule linked test bookings
-An admin SHALL be able to create a test booking from a real `CREATED` booking with a different scheduled instant and a valid, different check-in and check-out date pair. The test SHALL default to the source agent and allow an eligible override. At most three test bookings SHALL be created per source, including deleted tests.
+An admin SHALL be able to create a test booking from a real `CREATED` booking with a scheduled instant at least 30 minutes before the source and a valid check-in and check-out pair ending before the source check-in date. The test SHALL default to the source agent and allow an eligible override. At most three test bookings SHALL be created per source, including deleted tests.
 
 #### Scenario: Admin creates a test with another agent
-- **WHEN** an admin submits valid replacement dates and another eligible agent
+- **WHEN** an admin submits a valid earlier schedule, an earlier stay pair, and another eligible agent
 - **THEN** the test has its own ID and that assignment while the real booking retains its original assignment and dates
+
+#### Scenario: A caller submits a late schedule or overlapping stay
+- **WHEN** the test would start less than 30 minutes before the source or its stay would reach the source check-in date
+- **THEN** no test is created and no slot is consumed
 
 #### Scenario: Concurrent requests contend for the last slot
 - **WHEN** two valid requests try to create the third test booking

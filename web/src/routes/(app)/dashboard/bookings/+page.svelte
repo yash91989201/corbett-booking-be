@@ -5,6 +5,7 @@
 	import { bookingsQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import BookingStatusBadge from '#lib/components/bookings/booking-status-badge.svelte';
+	import BookingKindBadge from '#lib/components/bookings/booking-kind-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
@@ -111,7 +112,10 @@
 					{#each items as booking (booking.id)}
 						<li class="flex items-center justify-between gap-3 rounded-lg border p-3">
 							<div class="min-w-0">
-								<p class="truncate font-medium">{booking.name}</p>
+								<p class="flex items-center gap-2 font-medium">
+									<span class="truncate">{booking.name}</span>
+									<BookingKindBadge kind={booking.kind} />
+								</p>
 								<p class="text-sm text-muted-foreground">
 									{formatIndiaDayTime(booking.scheduled_at)}
 								</p>
@@ -143,7 +147,12 @@
 						<Table.Body>
 							{#each items as booking (booking.id)}
 								<Table.Row>
-									<Table.Cell class="font-medium">{booking.name}</Table.Cell>
+									<Table.Cell class="font-medium">
+										<span class="flex items-center gap-2">
+											<span>{booking.name}</span>
+											<BookingKindBadge kind={booking.kind} />
+										</span>
+									</Table.Cell>
 									<Table.Cell>{formatIndiaDayTime(booking.scheduled_at)}</Table.Cell>
 									<Table.Cell>
 										<BookingStatusBadge status={booking.status} />

@@ -56,7 +56,7 @@ func (s *BookingService) TransitionRun(id string, next model.BookingStatus) erro
 	if s.runs == nil {
 		return errors.New("booking run records are not configured")
 	}
-	return s.runs.Transition(id, next)
+	return s.runs.Transition(id, next, s.testRunsOK)
 }
 
 // CompleteRun atomically stores the result and moves BOOKING to PERMIT.
@@ -78,6 +78,18 @@ func (s *BookingService) CompleteRun(id string, in CompleteRunInput) error {
 	return s.runs.Complete(id, model.BookingResult{
 		RedirectURL: redirect, PermitPDFURL: permit, AmountPaise: in.AmountPaise,
 	})
+}
+
+// CompleteTestRun ends a test booking without payment or a result. It is
+// refused until the deployment's automation consumer supports dry runs.
+func (s *BookingService) CompleteTestRun(id string) error {
+	if !s.testRunsOK {
+		return repository.ErrBookingTestRun
+	}
+	if s.runs == nil {
+		return errors.New("booking run records are not configured")
+	}
+	return s.runs.CompleteTest(id)
 }
 
 // RecordRunLog appends one step event; a retry of the same event and payload

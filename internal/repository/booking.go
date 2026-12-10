@@ -12,11 +12,22 @@ import (
 )
 
 var (
-	ErrBookingNotFound      = errors.New("booking not found")
-	ErrBookingNotEditable   = errors.New("booking is not editable")
-	ErrBookingRevisionStale = errors.New("booking configuration revision is stale")
-	ErrBookingAgentNotFound = errors.New("booking agent not found")
+	ErrBookingNotFound          = errors.New("booking not found")
+	ErrBookingNotEditable       = errors.New("booking is not editable")
+	ErrBookingRevisionStale     = errors.New("booking configuration revision is stale")
+	ErrBookingAgentNotFound     = errors.New("booking agent not found")
+	ErrBookingTestLimit         = errors.New("booking test limit reached")
+	ErrBookingInvalidTestSource = errors.New("booking test source is invalid")
+	ErrBookingHasTests          = errors.New("booking still has test runs")
 )
+
+// SourceDocument is the attachment snapshot a test copy was staged from.
+// The commit rechecks it so a mixed snapshot cannot become a test booking.
+type SourceDocument struct {
+	ID          string             `db:"id"`
+	PassengerID string             `db:"passenger_id"`
+	Side        model.DocumentSide `db:"side"`
+}
 
 // BookingCursor is the keyset position of a booking list page.
 type BookingCursor struct {
@@ -30,6 +41,7 @@ type BookingListRow struct {
 	Name           string              `db:"name"`
 	AgentID        *string             `db:"agent_id"`
 	Status         model.BookingStatus `db:"status"`
+	Kind           model.BookingKind   `db:"kind"`
 	BookingType    *model.BookingType  `db:"booking_type"`
 	ScheduledAt    time.Time           `db:"scheduled_at"`
 	ConfigRevision int64               `db:"config_revision"`
@@ -55,6 +67,7 @@ type BookingPatch struct {
 // booking and its stay details and passengers together.
 type BookingRepository interface {
 	Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger, documents []*model.BookingDocument) error
+	CreateTest(sourceID string, expectedRevision int64, expectedDocuments []SourceDocument, booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger, documents []*model.BookingDocument) error
 	Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
 	List(agentID *string, after *BookingCursor, limit int) ([]BookingListRow, bool, error)
 	Update(id string, patch BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
@@ -70,8 +83,8 @@ func NewBookingRepository(db *sqlx.DB) BookingRepository {
 	return &bookingRepository{db: db}
 }
 
-const bookingColumns = `id, name, agent_id, created_by_admin_id, status, booking_type, scheduled_at,
-	settings, agent_feedback, config_revision, created_at, updated_at`
+const bookingColumns = `id, name, agent_id, created_by_admin_id, status, kind, source_booking_id,
+	booking_type, scheduled_at, settings, agent_feedback, config_revision, created_at, updated_at`
 
 const bookingDetailColumns = bookingColumns + `,
 	(SELECT whatsapp_number FROM users WHERE id = bookings.agent_id) AS agent_whatsapp_number`
@@ -126,22 +139,113 @@ func (r *bookingRepository) Create(booking *model.Booking, details *model.Bookin
 	if err := insertPassengers(tx, passengers); err != nil {
 		return err
 	}
-	for _, document := range documents {
-		result, err := tx.Exec(`
-			UPDATE booking_documents
-			SET state = 'ATTACHED', passenger_id = $2, expires_at = NULL, updated_at = $3
-			WHERE id = $1 AND state = 'STAGING'
-		`, document.ID, document.PassengerID, booking.CreatedAt)
+	if err := attachDocuments(tx, booking.CreatedAt, documents); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CreateTest commits one dry-run copy, its copied attachments, and one
+// lifetime slot in the same transaction. The source row stays locked so a
+// concurrent edit or a fourth test cannot interleave.
+func (r *bookingRepository) CreateTest(sourceID string, expectedRevision int64, expectedDocuments []SourceDocument, booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger, documents []*model.BookingDocument) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if booking.Kind != model.BookingKindTest {
+		return ErrBookingInvalidTestSource
+	}
+	if booking.AgentID != nil {
+		whatsapp, err := lockAgent(tx, *booking.AgentID)
 		if err != nil {
 			return err
 		}
-		affected, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if affected != 1 {
-			return ErrDocumentNotFound
-		}
+		booking.AgentWhatsAppNumber = whatsapp
+	}
+	source := struct {
+		Kind           model.BookingKind   `db:"kind"`
+		Status         model.BookingStatus `db:"status"`
+		ConfigRevision int64               `db:"config_revision"`
+	}{}
+	err = tx.Get(&source, `
+		SELECT kind, status, config_revision FROM bookings WHERE id = $1 FOR UPDATE
+	`, sourceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if source.Kind != model.BookingKindReal || source.Status != model.BookingStatusCreated {
+		return ErrBookingInvalidTestSource
+	}
+	if source.ConfigRevision != expectedRevision {
+		return ErrBookingRevisionStale
+	}
+	current := []SourceDocument{}
+	if err := tx.Select(&current, `
+		SELECT documents.id, documents.passenger_id, documents.side
+		FROM booking_documents AS documents
+		JOIN booking_passengers AS passengers ON passengers.id = documents.passenger_id
+		WHERE passengers.booking_id = $1 AND documents.state = 'ATTACHED'
+	`, sourceID); err != nil {
+		return err
+	}
+	if !sameSourceDocuments(current, expectedDocuments) {
+		return ErrBookingRevisionStale
+	}
+	selection, err := lockCatalogSelectionAllowingArchived(tx, details.StayID, details.RoomID)
+	if err != nil {
+		return err
+	}
+	details.StayName, details.RoomName = selection.StayName, selection.RoomName
+	details.StayArchived, details.RoomArchived = selection.StayArchived, selection.RoomArchived
+
+	var slot int
+	err = tx.Get(&slot, `
+		SELECT candidate FROM generate_series(1, 3) AS candidate
+		WHERE NOT EXISTS (
+			SELECT 1 FROM booking_test_slots
+			WHERE source_booking_id = $1 AND booking_test_slots.slot = candidate
+		)
+		ORDER BY candidate LIMIT 1
+	`, sourceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingTestLimit
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO bookings (
+			id, name, agent_id, created_by_admin_id, status, kind, source_booking_id,
+			booking_type, scheduled_at, settings, agent_feedback, config_revision, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, booking.ID, booking.Name, booking.AgentID, booking.CreatedByAdminID, booking.Status,
+		booking.Kind, booking.SourceBookingID, booking.BookingType, booking.ScheduledAt,
+		booking.Settings, booking.AgentFeedback, booking.ConfigRevision, booking.CreatedAt, booking.UpdatedAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+		VALUES ($1, $2, $3, $4, $5)
+	`, details.BookingID, details.CheckIn, details.CheckOut, details.RoomCount, details.RoomID); err != nil {
+		return err
+	}
+	if err := insertPassengers(tx, passengers); err != nil {
+		return err
+	}
+	if err := attachDocuments(tx, booking.CreatedAt, documents); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO booking_test_slots (source_booking_id, slot, test_booking_id)
+		VALUES ($1, $2, $3)
+	`, sourceID, slot, booking.ID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -170,7 +274,7 @@ func (r *bookingRepository) List(agentID *string, after *BookingCursor, limit in
 	if limit > 100 {
 		limit = 100
 	}
-	query := `SELECT id, name, agent_id, status, booking_type, scheduled_at, config_revision, created_at
+	query := `SELECT id, name, agent_id, status, kind, booking_type, scheduled_at, config_revision, created_at
 		FROM bookings`
 	args := []any{}
 	conditions := []string{}
@@ -407,6 +511,13 @@ func (r *bookingRepository) Delete(id string) error {
 	if status != model.BookingStatusCreated {
 		return ErrBookingNotEditable
 	}
+	var hasTests bool
+	if err := tx.Get(&hasTests, `SELECT EXISTS (SELECT 1 FROM bookings WHERE source_booking_id = $1)`, id); err != nil {
+		return err
+	}
+	if hasTests {
+		return ErrBookingHasTests
+	}
 	if _, err := tx.Exec(`
 		UPDATE booking_documents
 		SET state = 'DETACHED', passenger_id = NULL, updated_at = $2
@@ -557,6 +668,16 @@ type catalogSelection struct {
 // lockCatalogSelection serializes a new selection with archiving: it holds
 // shared locks on the stay and room rows until the booking write commits.
 func lockCatalogSelection(tx *sqlx.Tx, stayID, roomID string) (*catalogSelection, error) {
+	return lockCatalogSelectionMode(tx, stayID, roomID, false)
+}
+
+// lockCatalogSelectionAllowingArchived copies an existing selection, so an
+// archived stay or room stays readable on the test booking.
+func lockCatalogSelectionAllowingArchived(tx *sqlx.Tx, stayID, roomID string) (*catalogSelection, error) {
+	return lockCatalogSelectionMode(tx, stayID, roomID, true)
+}
+
+func lockCatalogSelectionMode(tx *sqlx.Tx, stayID, roomID string, allowArchived bool) (*catalogSelection, error) {
 	stay := struct {
 		Name     string `db:"name"`
 		Archived bool   `db:"archived"`
@@ -589,10 +710,10 @@ func lockCatalogSelection(tx *sqlx.Tx, stayID, roomID string) (*catalogSelection
 	if room.StayID != stayID {
 		return nil, ErrRoomStayMismatch
 	}
-	if stay.Archived {
+	if stay.Archived && !allowArchived {
 		return nil, ErrStayArchived
 	}
-	if room.Archived {
+	if room.Archived && !allowArchived {
 		return nil, ErrRoomArchived
 	}
 	return &catalogSelection{
@@ -617,6 +738,44 @@ func lockAgent(tx *sqlx.Tx, id string) (*string, error) {
 		return nil, ErrBookingAgentNotFound
 	}
 	return agent.WhatsAppNumber, nil
+}
+
+func attachDocuments(tx *sqlx.Tx, updatedAt time.Time, documents []*model.BookingDocument) error {
+	for _, document := range documents {
+		result, err := tx.Exec(`
+			UPDATE booking_documents
+			SET state = 'ATTACHED', passenger_id = $2, expires_at = NULL, updated_at = $3
+			WHERE id = $1 AND state = 'STAGING'
+		`, document.ID, document.PassengerID, updatedAt)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrDocumentNotFound
+		}
+	}
+	return nil
+}
+
+func sameSourceDocuments(current, expected []SourceDocument) bool {
+	if len(current) != len(expected) {
+		return false
+	}
+	expectedByID := make(map[string]SourceDocument, len(expected))
+	for _, document := range expected {
+		expectedByID[document.ID] = document
+	}
+	for _, document := range current {
+		want, ok := expectedByID[document.ID]
+		if !ok || want.PassengerID != document.PassengerID || want.Side != document.Side {
+			return false
+		}
+	}
+	return true
 }
 
 func joinConditions(conditions []string) string {

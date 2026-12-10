@@ -344,6 +344,38 @@ func (h *BookingHandler) create(w http.ResponseWriter, r *http.Request, v bookin
 	w.Header().Set("Location", "/api/v1/bookings/"+d.Booking.ID)
 	JSON(w, 201, view(d))
 }
+
+// bookingTestWrite is one dry-run schedule under a source booking.
+type bookingTestWrite struct {
+	ExpectedRevision *int64 `json:"expected_revision"`
+	ScheduledAt      string `json:"scheduled_at"`
+	CheckIn          string `json:"check_in"`
+	CheckOut         string `json:"check_out"`
+	AgentID          string `json:"agent_id"`
+}
+
+func (h *BookingHandler) CreateTest(w http.ResponseWriter, r *http.Request) {
+	noStore(w)
+	var v bookingTestWrite
+	if !Decode(w, r, &v) {
+		return
+	}
+	if v.ExpectedRevision == nil || *v.ExpectedRevision < 1 {
+		ValidationError(w, map[string]string{"expected_revision": "expected_revision is required"})
+		return
+	}
+	d, e := h.bookings.CreateTest(ctxkeys.User(r.Context()), r.PathValue("id"), service.CreateTestBookingInput{
+		ExpectedRevision: *v.ExpectedRevision, ScheduledAt: v.ScheduledAt,
+		CheckIn: v.CheckIn, CheckOut: v.CheckOut, AgentID: v.AgentID,
+	})
+	if e != nil {
+		ServiceError(w, e)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/bookings/"+d.Booking.ID)
+	JSON(w, 201, view(d))
+}
+
 func (h *BookingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	var v bookingWrite

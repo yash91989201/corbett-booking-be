@@ -45,6 +45,9 @@ type Config struct {
 	// BookingOTPReuseApproved allows reuse preparation for deployments whose
 	// verification provider and automation consumer support it.
 	BookingOTPReuseApproved bool
+	// BookingDryRunApproved lets automation execute test bookings when its
+	// consumer honors the dry-run contract.
+	BookingDryRunApproved bool
 
 	// OAuth
 
@@ -115,6 +118,7 @@ func Load() (*Config, error) {
 		BookingIdentityKey:      r.string("BOOKING_IDENTITY_KEY", ""),
 		BookingIdentityKeyID:    r.string("BOOKING_IDENTITY_KEY_ID", "primary"),
 		BookingOTPReuseApproved: r.boolean("BOOKING_OTP_REUSE_APPROVED", false),
+		BookingDryRunApproved:   r.boolean("BOOKING_DRY_RUN_APPROVED", false),
 
 		EmailFrom:         r.string("EMAIL_FROM", "noreply@example.com"),
 		UmamiWebsiteID:    r.string("UMAMI_WEBSITE_ID", ""),

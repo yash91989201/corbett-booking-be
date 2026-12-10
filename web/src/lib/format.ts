@@ -64,3 +64,37 @@ export function formatFileSize(bytes: number): string {
 		? `${Math.max(1, Math.round(bytes / 1024))} KB`
 		: `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+const indiaDate = new Intl.DateTimeFormat('en-GB', {
+	timeZone: 'Asia/Kolkata',
+	day: '2-digit',
+	month: '2-digit',
+	year: 'numeric'
+});
+const indiaClock = new Intl.DateTimeFormat('en-IN', {
+	timeZone: 'Asia/Kolkata',
+	hour: '2-digit',
+	minute: '2-digit',
+	hour12: true
+});
+
+// formatIndiaDate answers "02/01/2027".
+export function formatIndiaDate(value: string): string {
+	return indiaDate.format(new Date(value));
+}
+
+// formatIndiaDateTime answers "02/01/2027, 03:30 pm IST".
+export function formatIndiaDateTime(value: string): string {
+	const date = new Date(value);
+	return `${indiaDate.format(date)}, ${indiaClock.format(date)} IST`;
+}
+
+// indiaDateInput answers the date part of a datetime-local value.
+export function indiaDateInput(value: string): string {
+	return indiaDateTimeInput(value).slice(0, 10);
+}
+
+// indiaTimeInput answers the time part of a datetime-local value.
+export function indiaTimeInput(value: string): string {
+	return indiaDateTimeInput(value).slice(11, 16);
+}

@@ -1090,6 +1090,53 @@ paths:
         '409':
           $ref: '#/components/responses/BookingConflict'
 
+  /api/v1/bookings/{id}/test:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    post:
+      tags: [Bookings]
+      operationId: createBookingTest
+      summary: Create a linked test booking
+      description: Admin only; the source must be a real CREATED booking. Requires X-CSRF-Token and the source expected_revision. Creates a dry-run copy with its own IDs, copied configuration, roster and private images. The start must be at least 30 minutes before the source, and the check-in and check-out must both fall before the source check-in date. Trigger timestamps shift with the schedule. Each source allows three tests over its lifetime, including deleted tests. The copy starts CREATED with no result or logs.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingTestRequest'
+      responses:
+        '201':
+          description: Created test booking.
+          headers:
+            Location:
+              description: URL of the created booking.
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
   /api/v1/bookings/{id}/changes:
     parameters:
       - $ref: '#/components/parameters/BookingID'
@@ -1393,7 +1440,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     BookingConflict:
-      description: Stale configuration revision or booking is no longer CREATED; these have distinct stable error codes.
+      description: Stale configuration revision, booking no longer editable, test limit reached, invalid test source, or a source that still has test bookings; these have distinct stable error codes.
       content:
         application/json:
           schema:
@@ -1908,7 +1955,7 @@ components:
             $ref: '#/components/schemas/PassengerInput'
     BookingSummary:
       type: object
-      required: [id, name, agent_id, status, booking_type, scheduled_at]
+      required: [id, name, agent_id, status, kind, booking_type, scheduled_at]
       properties:
         id:
           type: string
@@ -1918,7 +1965,11 @@ components:
           type: [string, 'null']
         status:
           type: string
-          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
+        kind:
+          type: string
+          enum: [REAL, TEST]
+          description: TEST marks a dry-run copy of a real booking.
         booking_type:
           type: [string, 'null']
           enum: [indian, foreigner, null]
@@ -1942,7 +1993,7 @@ components:
           description: Opaque cursor for the next page, or null when there is no next page.
     BookingDetail:
       type: object
-      required: [id, name, agent_id, status, booking_type, scheduled_at, settings, details, pax_count, passengers, agent_feedback, config_revision, created_at, updated_at]
+      required: [id, name, agent_id, status, kind, booking_type, scheduled_at, settings, details, pax_count, passengers, agent_feedback, config_revision, created_at, updated_at]
       properties:
         id:
           type: string
@@ -1952,7 +2003,11 @@ components:
           type: [string, 'null']
         status:
           type: string
-          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT]
+          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
+        kind:
+          type: string
+          enum: [REAL, TEST]
+          description: TEST marks a dry-run copy of a real booking.
         booking_type:
           type: [string, 'null']
           enum: [indian, foreigner, null]
@@ -1991,6 +2046,29 @@ components:
       properties:
         booking:
           $ref: '#/components/schemas/BookingDetail'
+    CreateBookingTestRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, scheduled_at, check_in, check_out]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 1
+          description: The source booking revision the caller read.
+        scheduled_at:
+          type: string
+          format: date-time
+          description: RFC3339 with an explicit offset; at least 30 minutes before the source scheduled instant.
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+          description: After check_in, and before the source check-in date.
+        agent_id:
+          type: string
+          description: Eligible agent override; defaults to the source assignee. Required when the source has no assignee.
     BookingFeedbackRequest:
       type: object
       additionalProperties: false

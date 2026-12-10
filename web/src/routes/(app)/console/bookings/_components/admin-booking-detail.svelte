@@ -20,6 +20,7 @@
 	import BookingOverview from '#lib/components/bookings/booking-overview.svelte';
 	import BookingResult from './booking-result.svelte';
 	import BookingStatusBadge from '#lib/components/bookings/booking-status-badge.svelte';
+	import BookingKindBadge from '#lib/components/bookings/booking-kind-badge.svelte';
 	import PassengerIdentity from '#lib/components/bookings/passenger-identity.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -189,6 +190,7 @@
 				<div class="flex flex-wrap items-center gap-3">
 					<h1 class="min-w-0 break-words text-2xl font-bold tracking-tight sm:text-3xl">{booking.name}</h1>
 					<BookingStatusBadge status={booking.status} />
+					<BookingKindBadge kind={booking.kind} />
 				</div>
 				<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
 					<span class="font-mono break-all">{booking.id}</span>

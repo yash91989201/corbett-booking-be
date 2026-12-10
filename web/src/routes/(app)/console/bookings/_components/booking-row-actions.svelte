@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UserPlusIcon from '@lucide/svelte/icons/user-plus';
@@ -12,12 +13,14 @@
 		booking,
 		disabled,
 		onReassign,
-		onDelete
+		onDelete,
+		onCreateTest
 	}: {
 		booking: BookingSummary;
 		disabled: boolean;
 		onReassign: (booking: BookingSummary) => void;
 		onDelete: (booking: BookingSummary) => void;
+		onCreateTest: (booking: BookingSummary) => void;
 	} = $props();
 </script>
 
@@ -49,6 +52,15 @@
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end" class="w-44">
+				{#if booking.kind === 'REAL'}
+					<DropdownMenu.Item
+						{disabled}
+						onSelect={() => onCreateTest(booking)}
+					>
+						<FlaskConicalIcon />
+						Create test booking
+					</DropdownMenu.Item>
+				{/if}
 				<DropdownMenu.Item
 					{disabled}
 					onSelect={() => onReassign(booking)}

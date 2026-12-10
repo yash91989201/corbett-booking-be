@@ -27,6 +27,7 @@ type BookingService struct {
 	changes    repository.BookingChangeRepository
 	runs       repository.BookingRunRepository
 	otpReuseOK bool
+	testRunsOK bool
 }
 
 func NewBookingService(bookings repository.BookingRepository, cipher *identitycrypto.Cipher) *BookingService {
@@ -47,6 +48,12 @@ func (s *BookingService) UseChangeHistory(changes repository.BookingChangeReposi
 // UseRunRecords adds internal lifecycle, result and run-log persistence.
 func (s *BookingService) UseRunRecords(runs repository.BookingRunRepository) {
 	s.runs = runs
+}
+
+// UseDryRun lets automation start and complete test bookings when its
+// consumer honors the dry-run contract.
+func (s *BookingService) UseDryRun(approved bool) {
+	s.testRunsOK = approved
 }
 
 type CreateBookingInput struct {
@@ -81,6 +88,7 @@ type BookingSummary struct {
 	Name           string              `json:"name"`
 	AgentID        *string             `json:"agent_id"`
 	Status         model.BookingStatus `json:"status"`
+	Kind           model.BookingKind   `json:"kind"`
 	BookingType    *model.BookingType  `json:"booking_type"`
 	ScheduledAt    time.Time           `json:"scheduled_at"`
 	ConfigRevision *int64              `json:"config_revision,omitempty"`
@@ -162,18 +170,7 @@ func (s *BookingService) CreateWithDocuments(u *model.User, in CreateBookingInpu
 		}
 		return nil, err
 	}
-	for _, document := range documents {
-		for i := range passengers {
-			if document.PassengerID == nil || passengers[i].ID != *document.PassengerID {
-				continue
-			}
-			if document.Side == model.DocumentSideFront {
-				passengers[i].Documents.Front = true
-			} else {
-				passengers[i].Documents.Back = true
-			}
-		}
-	}
+	markAttachedDocuments(passengers, documents)
 	return s.detailResult(b, details, passengers)
 }
 
@@ -209,7 +206,7 @@ func (s *BookingService) prepareCreate(u *model.User, in CreateBookingInput) (*m
 	}
 	now := time.Now().UTC()
 	agent := in.AgentID
-	b := &model.Booking{ID: id, Name: name, AgentID: &agent, BookingType: &bookingType, CreatedByAdminID: u.ID, Status: model.BookingStatusCreated, ScheduledAt: at, Settings: settings, ConfigRevision: 1, CreatedAt: now, UpdatedAt: now}
+	b := &model.Booking{ID: id, Name: name, AgentID: &agent, BookingType: &bookingType, Kind: model.BookingKindReal, CreatedByAdminID: u.ID, Status: model.BookingStatusCreated, ScheduledAt: at, Settings: settings, ConfigRevision: 1, CreatedAt: now, UpdatedAt: now}
 	details.BookingID = id
 	return b, &details, passengers, nil
 }
@@ -245,7 +242,7 @@ func (s *BookingService) List(u *model.User, cursor string, limit int) (*Booking
 	}
 	out := &BookingPage{Bookings: make([]BookingSummary, 0, len(rows))}
 	for _, r := range rows {
-		item := BookingSummary{ID: r.ID, Name: r.Name, AgentID: r.AgentID, Status: r.Status, BookingType: r.BookingType, ScheduledAt: r.ScheduledAt.UTC()}
+		item := BookingSummary{ID: r.ID, Name: r.Name, AgentID: r.AgentID, Status: r.Status, Kind: r.Kind, BookingType: r.BookingType, ScheduledAt: r.ScheduledAt.UTC()}
 		if agent == nil {
 			rev := r.ConfigRevision
 			item.ConfigRevision = &rev

@@ -33,6 +33,7 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 		"goals": false, "goal_entries": false,
 		"bookings": true, "booking_details": true, "booking_passengers": true,
 		"booking_change_events": true, "booking_results": true, "booking_logs": true,
+		"booking_test_slots": true,
 	}
 	for table, want := range expected {
 		assertTableExists(t, database, table, want)

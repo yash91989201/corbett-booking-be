@@ -13,13 +13,15 @@ import (
 var (
 	ErrBookingRunConflict   = errors.New("booking run payload conflicts with the recorded value")
 	ErrBookingInvalidStatus = errors.New("booking status transition is not allowed")
+	ErrBookingTestRun       = errors.New("test booking cannot use the real run path")
 )
 
 // BookingRunRepository owns internal lifecycle transitions, results and
 // append-only step logs. None of it is writable through the staff API.
 type BookingRunRepository interface {
-	Transition(id string, next model.BookingStatus) error
+	Transition(id string, next model.BookingStatus, allowTest bool) error
 	Complete(id string, result model.BookingResult) error
+	CompleteTest(id string) error
 	// AppendLog returns false when the event was already recorded with the
 	// same payload, and ErrBookingRunConflict when it was recorded with a
 	// different one.
@@ -35,7 +37,7 @@ func NewBookingRunRepository(db *sqlx.DB) BookingRunRepository {
 	return &bookingRunRepository{db: db}
 }
 
-func (r *bookingRunRepository) Transition(id string, next model.BookingStatus) error {
+func (r *bookingRunRepository) Transition(id string, next model.BookingStatus, allowTest bool) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return err
@@ -44,14 +46,18 @@ func (r *bookingRunRepository) Transition(id string, next model.BookingStatus) e
 
 	current := struct {
 		Status  model.BookingStatus `db:"status"`
+		Kind    model.BookingKind   `db:"kind"`
 		AgentID *string             `db:"agent_id"`
 	}{}
-	err = tx.Get(&current, `SELECT status, agent_id FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	err = tx.Get(&current, `SELECT status, kind, agent_id FROM bookings WHERE id = $1 FOR UPDATE`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if current.Kind == model.BookingKindTest && !allowTest {
+		return ErrBookingTestRun
 	}
 	// A producer retry repeats the same transition; treat it as success.
 	if current.Status == next {
@@ -76,14 +82,21 @@ func (r *bookingRunRepository) Complete(id string, result model.BookingResult) e
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var status model.BookingStatus
-	err = tx.Get(&status, `SELECT status FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	current := struct {
+		Status model.BookingStatus `db:"status"`
+		Kind   model.BookingKind   `db:"kind"`
+	}{}
+	err = tx.Get(&current, `SELECT status, kind FROM bookings WHERE id = $1 FOR UPDATE`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBookingNotFound
 	}
 	if err != nil {
 		return err
 	}
+	if current.Kind == model.BookingKindTest {
+		return ErrBookingTestRun
+	}
+	status := current.Status
 	if status == model.BookingStatusPermit {
 		existing := model.BookingResult{}
 		err = tx.Get(&existing, `SELECT redirect_url, permit_pdf_url, amount_paise, created_at
@@ -109,6 +122,41 @@ func (r *bookingRunRepository) Complete(id string, result model.BookingResult) e
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE bookings SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, id, model.BookingStatusPermit); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *bookingRunRepository) CompleteTest(id string) error {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	current := struct {
+		Status model.BookingStatus `db:"status"`
+		Kind   model.BookingKind   `db:"kind"`
+	}{}
+	err = tx.Get(&current, `SELECT status, kind FROM bookings WHERE id = $1 FOR UPDATE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBookingNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current.Kind != model.BookingKindTest {
+		return ErrBookingTestRun
+	}
+	if current.Status == model.BookingStatusTestCompleted {
+		return tx.Commit()
+	}
+	if current.Status != model.BookingStatusBooking {
+		return ErrBookingInvalidStatus
+	}
+	if _, err := tx.Exec(`
+		UPDATE bookings SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1
+	`, id, model.BookingStatusTestCompleted); err != nil {
 		return err
 	}
 	return tx.Commit()

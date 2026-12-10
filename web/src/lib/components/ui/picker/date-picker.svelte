@@ -16,13 +16,20 @@
 		ref = $bindable(null),
 		value = $bindable(''),
 		placeholder = 'Select date',
+		minValue,
+		maxValue,
 		class: className,
 		...props
-	}: PickerTriggerProps & { value?: string; placeholder?: string } = $props();
+	}: PickerTriggerProps & {
+		value?: string;
+		placeholder?: string;
+		minValue?: DateValue;
+		maxValue?: DateValue;
+	} = $props();
 
-	const display = new Intl.DateTimeFormat('en-IN', {
+	const display = new Intl.DateTimeFormat('en-GB', {
 		day: '2-digit',
-		month: 'short',
+		month: '2-digit',
 		year: 'numeric'
 	});
 	let open = $state(false);
@@ -44,6 +51,8 @@
 			bind:value={selected}
 			placeholder={selected ?? today(getLocalTimeZone())}
 			captionLayout="dropdown"
+			{minValue}
+			{maxValue}
 			onValueChange={(next) => {
 				if (next) {
 					value = next.toString();
