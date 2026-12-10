@@ -141,7 +141,7 @@ func (s *documentStorage) Delete(path string) error {
 	return s.MemoryStorage.Delete(path)
 }
 
-func pngImage(t *testing.T, width, height int) []byte {
+func pngBytesImage(t *testing.T, width, height int) []byte {
 	t.Helper()
 	value := image.NewRGBA(image.Rect(0, 0, width, height))
 	value.Set(0, 0, color.RGBA{R: 255, A: 255})
@@ -152,6 +152,14 @@ func pngImage(t *testing.T, width, height int) []byte {
 	return buffer.Bytes()
 }
 
+func pngImage(t *testing.T, width, height int) []byte {
+	data := pngBytesImage(t, width, height)
+	for len(data) < MinDocumentBytes {
+		data = append(data, 0)
+	}
+	return data
+}
+
 func jpegImage(t *testing.T) []byte {
 	t.Helper()
 	value := image.NewRGBA(image.Rect(0, 0, 8, 8))
@@ -159,7 +167,11 @@ func jpegImage(t *testing.T) []byte {
 	if err := jpeg.Encode(&buffer, value, nil); err != nil {
 		t.Fatal(err)
 	}
-	return buffer.Bytes()
+	data := buffer.Bytes()
+	for len(data) < MinDocumentBytes {
+		data = append(data, 0)
+	}
+	return data
 }
 
 func documentTestService(t *testing.T, idType model.IDType) (*BookingService, *bookingFixture, *documentFixture, *documentStorage, *model.User, *model.User) {
@@ -222,18 +234,15 @@ func TestBookingServiceDocumentUploadReadAndDelete(t *testing.T) {
 }
 
 func TestBookingServiceDocumentPermissionsAndIdentity(t *testing.T) {
-	service, bookings, documents, _, admin, agent := documentTestService(t, model.IDTypeAadhaar)
+	service, _, _, _, admin, agent := documentTestService(t, model.IDTypePassport)
 	image := pngImage(t, 8, 8)
 	if err := service.PutDocument(agent, "booking-1", "passenger-1", "FRONT", "image/png", image); !errors.Is(err, ErrBookingPermission) {
 		t.Fatalf("agent PutDocument() error = %v", err)
 	}
-	err := service.PutDocument(admin, "booking-1", "passenger-1", "FRONT", "image/png", image)
-	var fields BookingFieldErrors
-	if !errors.As(err, &fields) || fields["document"] == "" || len(documents.staged) != 0 {
-		t.Fatalf("Aadhaar PutDocument() = %v, staged = %d", err, len(documents.staged))
+	if err := service.PutDocument(admin, "booking-1", "passenger-1", "FRONT", "image/png", image); err != nil {
+		t.Fatalf("admin PutDocument() error = %v", err)
 	}
 
-	bookings.p[0].IDType = model.IDTypePassport
 	if err := service.PutDocument(admin, "booking-1", "missing-passenger", "FRONT", "image/png", image); !errors.Is(err, repository.ErrBookingNotFound) {
 		t.Fatalf("unknown passenger error = %v", err)
 	}
@@ -255,6 +264,7 @@ func TestBookingServiceDocumentValidation(t *testing.T) {
 		{name: "declared mismatch", mediaType: "image/jpeg", data: validPNG},
 		{name: "oversized dimensions", mediaType: "image/png", data: pngImage(t, 9000, 1)},
 		{name: "empty", mediaType: "image/png", data: nil},
+		{name: "undersized bytes", mediaType: "image/png", data: pngBytesImage(t, 8, 8)},
 		{name: "oversized bytes", mediaType: "image/png", data: make([]byte, MaxDocumentBytes+1)},
 	}
 	for _, test := range tests {

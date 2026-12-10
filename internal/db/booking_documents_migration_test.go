@@ -21,7 +21,7 @@ func TestBookingDocumentsMigrationSchema(t *testing.T) {
 	insertPassenger(t, database, "document-passenger", "document-booking", 1)
 
 	mustExec(t, database, `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
-		VALUES ('staged-doc', 'FRONT', 'image/png', 128, 'STAGING', now() + interval '15 minutes')`)
+		VALUES ('staged-doc', 'FRONT', 'image/png', 40960, 'STAGING', now() + interval '15 minutes')`)
 	var objectKey string
 	if err := database.QueryRow(`SELECT object_key FROM booking_documents WHERE id = 'staged-doc'`).Scan(&objectKey); err != nil {
 		t.Fatalf("read generated object key: %v", err)
@@ -34,7 +34,7 @@ func TestBookingDocumentsMigrationSchema(t *testing.T) {
 		SET state = 'ATTACHED', passenger_id = 'document-passenger', expires_at = NULL
 		WHERE id = 'staged-doc'`)
 	execFails(t, database, `INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)
-		VALUES ('duplicate-doc', 'document-passenger', 'FRONT', 'image/png', 128, 'ATTACHED')`)
+		VALUES ('duplicate-doc', 'document-passenger', 'FRONT', 'image/png', 40960, 'ATTACHED')`)
 	execFails(t, database, `DELETE FROM booking_passengers WHERE id = 'document-passenger'`)
 
 	for _, test := range []struct {
@@ -42,23 +42,23 @@ func TestBookingDocumentsMigrationSchema(t *testing.T) {
 		query string
 	}{
 		{name: "staging without deadline", query: `INSERT INTO booking_documents (id, side, media_type, size, state)
-			VALUES ('no-deadline', 'BACK', 'image/png', 128, 'STAGING')`},
+			VALUES ('no-deadline', 'BACK', 'image/png', 40960, 'STAGING')`},
 		{name: "attached without passenger", query: `INSERT INTO booking_documents (id, side, media_type, size, state)
-			VALUES ('no-passenger', 'BACK', 'image/png', 128, 'ATTACHED')`},
+			VALUES ('no-passenger', 'BACK', 'image/png', 40960, 'ATTACHED')`},
 		{name: "detached with passenger", query: `INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)
-			VALUES ('still-passenger', 'document-passenger', 'BACK', 'image/png', 128, 'DETACHED')`},
+			VALUES ('still-passenger', 'document-passenger', 'BACK', 'image/png', 40960, 'DETACHED')`},
 		{name: "unknown side", query: `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
-			VALUES ('bad-side', 'MIDDLE', 'image/png', 128, 'STAGING', now())`},
+			VALUES ('bad-side', 'MIDDLE', 'image/png', 40960, 'STAGING', now())`},
 		{name: "unsupported media", query: `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
-			VALUES ('bad-media', 'BACK', 'image/gif', 128, 'STAGING', now())`},
+			VALUES ('bad-media', 'BACK', 'image/gif', 40960, 'STAGING', now())`},
 		{name: "empty size", query: `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
 			VALUES ('empty-size', 'BACK', 'image/png', 0, 'STAGING', now())`},
 		{name: "oversized", query: `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
 			VALUES ('oversized', 'BACK', 'image/png', 8388609, 'STAGING', now())`},
 		{name: "unknown state", query: `INSERT INTO booking_documents (id, side, media_type, size, state, expires_at)
-			VALUES ('bad-state', 'BACK', 'image/png', 128, 'PENDING', now())`},
+			VALUES ('bad-state', 'BACK', 'image/png', 40960, 'PENDING', now())`},
 		{name: "unknown passenger", query: `INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)
-			VALUES ('missing-passenger', 'missing', 'BACK', 'image/png', 128, 'ATTACHED')`},
+			VALUES ('missing-passenger', 'missing', 'BACK', 'image/png', 40960, 'ATTACHED')`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			execFails(t, database, test.query)
@@ -88,7 +88,7 @@ func TestBookingDocumentsMigrationUpgradesExistingBookings(t *testing.T) {
 	}
 
 	mustExec(t, database, `INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)
-		VALUES ('upgraded-doc', 'existing-passenger', 'BACK', 'image/jpeg', 256, 'ATTACHED')`)
+		VALUES ('upgraded-doc', 'existing-passenger', 'BACK', 'image/jpeg', 40960, 'ATTACHED')`)
 	var key string
 	if err := database.QueryRow(`SELECT object_key FROM booking_documents WHERE id = 'upgraded-doc'`).Scan(&key); err != nil {
 		t.Fatalf("document after upgrade: %v", err)

@@ -54,7 +54,7 @@ type BookingPatch struct {
 // BookingRepository owns booking reads and the transactions that keep a
 // booking and its stay details and passengers together.
 type BookingRepository interface {
-	Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger) error
+	Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger, documents []*model.BookingDocument) error
 	Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
 	List(agentID *string, after *BookingCursor, limit int) ([]BookingListRow, bool, error)
 	Update(id string, patch BookingPatch) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error)
@@ -84,7 +84,10 @@ const detailsColumns = `details.booking_id, details.check_in, details.check_out,
 	stays.archived_at IS NOT NULL AS stay_archived, rooms.name AS room_name,
 	rooms.archived_at IS NOT NULL AS room_archived`
 
-func (r *bookingRepository) Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger) error {
+// Create inserts the booking, its stay details, roster, and any staged
+// document rows in one transaction, so the attachment records commit with
+// the booking they belong to.
+func (r *bookingRepository) Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger, documents []*model.BookingDocument) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return err
@@ -122,6 +125,23 @@ func (r *bookingRepository) Create(booking *model.Booking, details *model.Bookin
 	}
 	if err := insertPassengers(tx, passengers); err != nil {
 		return err
+	}
+	for _, document := range documents {
+		result, err := tx.Exec(`
+			UPDATE booking_documents
+			SET state = 'ATTACHED', passenger_id = $2, expires_at = NULL, updated_at = $3
+			WHERE id = $1 AND state = 'STAGING'
+		`, document.ID, document.PassengerID, booking.CreatedAt)
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected != 1 {
+			return ErrDocumentNotFound
+		}
 	}
 	return tx.Commit()
 }

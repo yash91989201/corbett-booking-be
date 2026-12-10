@@ -20,10 +20,21 @@ type bookingFixture struct {
 	lastPatch repository.BookingPatch
 }
 
-func (f *bookingFixture) Create(b *model.Booking, d *model.BookingDetails, p []model.BookingPassenger) error {
+func (f *bookingFixture) Create(b *model.Booking, d *model.BookingDetails, p []model.BookingPassenger, documents []*model.BookingDocument) error {
 	f.b = b
 	f.d = d
 	f.p = p
+	for _, document := range documents {
+		for i := range f.p {
+			if document.PassengerID != nil && f.p[i].ID == *document.PassengerID {
+				if document.Side == model.DocumentSideFront {
+					f.p[i].Documents.Front = true
+				} else {
+					f.p[i].Documents.Back = true
+				}
+			}
+		}
+	}
 	return nil
 }
 func (f *bookingFixture) Detail(id string) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
@@ -142,7 +153,7 @@ func TestBookingServiceWhatsAppFallback(t *testing.T) {
 		ID: "fallback-booking", AgentID: &agent.ID, AgentWhatsAppNumber: &number,
 		Status: model.BookingStatusCreated, ConfigRevision: 1, ScheduledAt: time.Now().UTC(),
 	}
-	if err := f.Create(booking, &model.BookingDetails{BookingID: booking.ID}, nil); err != nil {
+	if err := f.Create(booking, &model.BookingDetails{BookingID: booking.ID}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -191,12 +202,16 @@ func TestBookingServiceBookingType(t *testing.T) {
 	adminRole, agentRole := model.RoleAdmin, model.RoleAgent
 	admin := &model.User{ID: "admin", Role: &adminRole}
 	agent := &model.User{ID: "agent", Role: &agentRole}
+	cipher, err := identitycrypto.New(base64.StdEncoding.EncodeToString(make([]byte, 32)), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	one, zero := 1, 0
 	newInput := func(bookingType string) CreateBookingInput {
 		return CreateBookingInput{
 			Name: "Trip", BookingType: bookingType, AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
 			Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayID: "stay-1", RoomID: "room-1"},
-			Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT"}},
+			Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "P1234567"}},
 			PaxCount:   PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero},
 		}
 	}
@@ -210,7 +225,7 @@ func TestBookingServiceBookingType(t *testing.T) {
 
 	for _, value := range []string{"", "INDIAN"} {
 		f := &bookingFixture{}
-		s := NewBookingService(f, nil)
+		s := NewBookingService(f, cipher)
 		_, err := s.Create(admin, newInput(value))
 		assertFieldError(err)
 		if f.b != nil {
@@ -220,7 +235,7 @@ func TestBookingServiceBookingType(t *testing.T) {
 
 	// A foreigner booking type is independent of an Indian passenger roster.
 	f := &bookingFixture{}
-	s := NewBookingService(f, nil)
+	s := NewBookingService(f, cipher)
 	detail, err := s.Create(admin, newInput("foreigner"))
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +297,7 @@ func TestBookingServiceBookingType(t *testing.T) {
 		ID: "legacy-booking", Name: "Legacy", AgentID: &agent.ID, CreatedByAdminID: admin.ID,
 		Status: model.BookingStatusCreated, ConfigRevision: 1, ScheduledAt: time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC),
 	}
-	if err := legacy.Create(legacyBooking, &model.BookingDetails{BookingID: legacyBooking.ID}, nil); err != nil {
+	if err := legacy.Create(legacyBooking, &model.BookingDetails{BookingID: legacyBooking.ID}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	legacyName := "Renamed legacy"

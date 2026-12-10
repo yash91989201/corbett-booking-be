@@ -18,7 +18,7 @@ func testDocument(id string, side model.DocumentSide) *model.BookingDocument {
 		ID:        id,
 		Side:      side,
 		MediaType: "image/png",
-		Size:      64,
+		Size:      40960,
 		State:     model.DocumentStateStaging,
 		ExpiresAt: &expires,
 	}

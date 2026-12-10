@@ -28,7 +28,7 @@ func TestArchiveRoomSerializesWithNewSelection(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- repo.Create(booking, details, passengers)
+		done <- repo.Create(booking, details, passengers, nil)
 	}()
 
 	select {

@@ -71,3 +71,133 @@ export function clearBookingDraft(key: string | null | undefined): void {
 		// Storage can be unavailable; the form still works.
 	}
 }
+
+// Selected passport, PAN, or Aadhaar images are binary, so they live in
+// IndexedDB beside the draft key while the form text stays in localStorage.
+const DRAFT_IMAGE_DATABASE = 'corbett-booking-draft-images';
+const DRAFT_IMAGE_STORE = 'images';
+
+export type DraftImageSide = 'front' | 'back';
+
+export interface DraftImage {
+	index: number;
+	side: DraftImageSide;
+	file: File;
+}
+
+interface DraftImageRecord {
+	id: string;
+	blob: Blob;
+	name: string;
+	type: string;
+	lastModified: number;
+	index: number;
+	side: DraftImageSide;
+}
+
+function imageRange(draftKey: string): IDBKeyRange {
+	return IDBKeyRange.bound(`${draftKey}|`, `${draftKey}|\uffff`);
+}
+
+function openDraftImageDatabase(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(DRAFT_IMAGE_DATABASE, 1);
+		request.onupgradeneeded = () => {
+			if (!request.result.objectStoreNames.contains(DRAFT_IMAGE_STORE)) {
+				request.result.createObjectStore(DRAFT_IMAGE_STORE, { keyPath: 'id' });
+			}
+		};
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+}
+
+// readDraftImages returns the stored images for one draft, keyed by the saved
+// roster index. An unavailable store is treated as no images.
+export async function readDraftImages(draftKey: string): Promise<DraftImage[]> {
+	if (typeof indexedDB === 'undefined') return [];
+	try {
+		const database = await openDraftImageDatabase();
+		try {
+			return await new Promise<DraftImage[]>((resolve, reject) => {
+				const request = database
+					.transaction(DRAFT_IMAGE_STORE, 'readonly')
+					.objectStore(DRAFT_IMAGE_STORE)
+					.getAll(imageRange(draftKey));
+				request.onsuccess = () => {
+					resolve(
+						(request.result as DraftImageRecord[]).map((record) => ({
+							index: record.index,
+							side: record.side,
+							file: new File([record.blob], record.name, {
+								type: record.type,
+								lastModified: record.lastModified
+							})
+						}))
+					);
+				};
+				request.onerror = () => reject(request.error);
+			});
+		} finally {
+			database.close();
+		}
+	} catch {
+		return [];
+	}
+}
+
+// writeDraftImages replaces every stored image for one draft.
+export async function writeDraftImages(
+	draftKey: string,
+	images: DraftImage[]
+): Promise<void> {
+	if (typeof indexedDB === 'undefined') return;
+	try {
+		const database = await openDraftImageDatabase();
+		try {
+			await new Promise<void>((resolve, reject) => {
+				const transaction = database.transaction(DRAFT_IMAGE_STORE, 'readwrite');
+				const store = transaction.objectStore(DRAFT_IMAGE_STORE);
+				store.delete(imageRange(draftKey));
+				for (const image of images) {
+					store.put({
+						id: `${draftKey}|${image.index}|${image.side}`,
+						blob: image.file,
+						name: image.file.name,
+						type: image.file.type,
+						lastModified: image.file.lastModified,
+						index: image.index,
+						side: image.side
+					} satisfies DraftImageRecord);
+				}
+				transaction.oncomplete = () => resolve();
+				transaction.onerror = () => reject(transaction.error);
+				transaction.onabort = () => reject(transaction.error);
+			});
+		} finally {
+			database.close();
+		}
+	} catch {
+		// Image persistence is best effort; the text draft still works.
+	}
+}
+
+export async function clearDraftImages(draftKey: string): Promise<void> {
+	if (typeof indexedDB === 'undefined') return;
+	try {
+		const database = await openDraftImageDatabase();
+		try {
+			await new Promise<void>((resolve, reject) => {
+				const transaction = database.transaction(DRAFT_IMAGE_STORE, 'readwrite');
+				transaction.objectStore(DRAFT_IMAGE_STORE).delete(imageRange(draftKey));
+				transaction.oncomplete = () => resolve();
+				transaction.onerror = () => reject(transaction.error);
+				transaction.onabort = () => reject(transaction.error);
+			});
+		} finally {
+			database.close();
+		}
+	} catch {
+		// Storage can be unavailable; the form still works.
+	}
+}

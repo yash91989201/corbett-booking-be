@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getLocalTimeZone, today } from '@internationalized/date';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { ApiError } from '#lib/api.js';
 	import {
 		createBookingSchemas,
@@ -11,10 +11,22 @@
 	import {
 		bookingDraftStorageKey,
 		clearBookingDraft,
+		clearDraftImages,
 		readBookingDraft,
-		writeBookingDraft
+		readDraftImages,
+		writeBookingDraft,
+		writeDraftImages,
+		type DraftImage
 	} from '#lib/booking-draft.js';
-	import { bookingTypeLabels, paxCategoryLabels, paymentTypeLabels, requiredRoomCount } from '#lib/booking.js';
+	import {
+	bookingTypeLabels,
+	genderLabels,
+	idTypeLabels,
+	paxCategoryLabels,
+	paymentTypeLabels,
+	requiredRoomCount,
+	touristTypeLabels
+} from '#lib/booking.js';
 	import { TRIGGER_WINDOW_MINUTES } from '#lib/constants/booking.js';
 	import { FIELD_ORDER, ROSTER_FIELDS } from '#lib/constants/booking-form.js';
 	import { PAX_CATEGORIES } from '#lib/constants/passenger.js';
@@ -22,6 +34,8 @@
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import BedDoubleIcon from '@lucide/svelte/icons/bed-double';
+	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
@@ -34,6 +48,7 @@
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { ButtonGroup } from '#lib/components/ui/button-group/index.js';
@@ -60,7 +75,11 @@
 		Stay
 	} from '#lib/types.js';
 	import GuestsRooms from './guests-rooms.svelte';
-	import PassengerEditor, { blankPassenger, type PassengerRow } from './passenger-editor.svelte';
+	import PassengerEditor, {
+		blankPassenger,
+		type PassengerDocumentUpload,
+		type PassengerRow
+	} from './passenger-editor.svelte';
 
 	const currentYear = new Date().getFullYear();
 	const todayInput = localDateInput(new Date());
@@ -93,7 +112,7 @@
 		nationalities: string[];
 		detailHref: string | null;
 		draftKey?: string | null;
-		onSave: (body: BookingWrite) => Promise<void>;
+		onSave: (body: BookingWrite, documents: PassengerDocumentUpload[]) => Promise<void>;
 		onReload?: () => Promise<BookingDetail | null>;
 	} = $props();
 
@@ -103,7 +122,8 @@
 			currentYear,
 			today: todayInput,
 			maxStayDate,
-			requireBookingType: mode === 'create'
+			requireBookingType: mode === 'create',
+			requireIdValue: mode === 'create'
 		})
 	);
 
@@ -154,7 +174,9 @@
 			nationality: passenger.nationality,
 			id_type: passenger.id_type,
 			// Identity values are write-only; a blank keeps the stored value.
-			id_value: ''
+			id_value: '',
+			front: null,
+			back: null
 		};
 	}
 
@@ -180,7 +202,7 @@
 		triggerEndTime: string;
 		passengers: PassengerRow[];
 	};
-	type DraftPassenger = Omit<PassengerRow, 'id_value'>;
+	type DraftPassenger = Omit<PassengerRow, 'front' | 'back'>;
 	type DraftData = Omit<FormStart, 'passengers'> & { passengers: DraftPassenger[] };
 	type DraftStatus = 'idle' | 'saved' | 'error';
 
@@ -188,7 +210,8 @@
 		return typeof value === 'string' ? value : fallback;
 	}
 
-	// Identity document values stay out of local storage.
+	// Selected image files are kept in IndexedDB; the text draft includes the
+	// identity value so a reload restores a complete form.
 	function toDraftData(source: FormStart): DraftData {
 		const { passengers, ...fields } = source;
 		return {
@@ -201,7 +224,8 @@
 				pax_category: row.pax_category,
 				tourist_type: row.tourist_type,
 				nationality: row.nationality,
-				id_type: row.id_type
+				id_type: row.id_type,
+				id_value: row.id_value
 			}))
 		};
 	}
@@ -218,7 +242,9 @@
 			tourist_type: stringOr(row.tourist_type, ''),
 			nationality: stringOr(row.nationality, ''),
 			id_type: stringOr(row.id_type, ''),
-			id_value: ''
+			id_value: stringOr(row.id_value, ''),
+			front: null,
+			back: null
 		};
 	}
 
@@ -452,6 +478,58 @@
 	let passengers = $state<PassengerRow[]>(start.passengers.map((row) => ({ ...row })));
 	let currentPassenger = $state(initialPassenger);
 
+	const hasFiles = $derived(
+		passengers.some((row) => row.front !== null || row.back !== null)
+	);
+	const imageSignature = $derived(
+		passengers
+			.map(
+				(row, index) =>
+					`${index}:${row.front ? `${row.front.name}:${row.front.size}:${row.front.lastModified}` : ''}:${row.back ? `${row.back.name}:${row.back.size}:${row.back.lastModified}` : ''}`
+			)
+			.join('|')
+	);
+	let draftImagesReady = $state(!storageKey || !storedDraft);
+	let savedImageSignature: string | null = null;
+
+	// Selected images are binary, so they are restored from IndexedDB after
+	// the text draft has been applied.
+	onMount(() => {
+		if (!storageKey) return;
+		if (!storedDraft) {
+			void clearDraftImages(storageKey);
+			draftImagesReady = true;
+			return;
+		}
+		let active = true;
+		void readDraftImages(storageKey).then((images) => {
+			if (!active) return;
+			for (const image of images) {
+				const row = passengers[image.index];
+				if (row && row[image.side] === null) row[image.side] = image.file;
+			}
+			savedImageSignature = imageSignature;
+			draftImagesReady = true;
+		});
+		return () => {
+			active = false;
+		};
+	});
+
+	$effect(() => {
+		if (!storageKey || !draftImagesReady || draftPaused) return;
+		const signature = imageSignature;
+		if (signature === savedImageSignature) return;
+		savedImageSignature = signature;
+		const images: DraftImage[] = passengers.flatMap((row, index) => {
+			const out: DraftImage[] = [];
+			if (row.front) out.push({ index, side: 'front', file: row.front });
+			if (row.back) out.push({ index, side: 'back', file: row.back });
+			return out;
+		});
+		void writeDraftImages(storageKey, images);
+	});
+
 	const formValues = $derived({
 		name,
 		booking_type: bookingType,
@@ -636,7 +714,19 @@
 	}
 
 	function filledFieldCount(row: PassengerRow): number {
-		return ROSTER_FIELDS.filter((field) => row[field].trim() !== '').length;
+		const images =
+			mode === 'create' ? (row.front ? 1 : 0) + (row.back ? 1 : 0) : 0;
+		return ROSTER_FIELDS.filter((field) => row[field].trim() !== '').length + images;
+	}
+
+	function documentErrors(): Record<string, string> {
+		if (mode !== 'create') return {};
+		const errors: Record<string, string> = {};
+		passengers.forEach((row, index) => {
+			if (!row.front) errors[`passengers[${index}].documents.front`] = 'Attach the front image.';
+			if (!row.back) errors[`passengers[${index}].documents.back`] = 'Attach the back image.';
+		});
+		return errors;
 	}
 
 	const bookingComplete = $derived(bookingSchemas.gates.booking.safeParse(formValues).success);
@@ -644,8 +734,12 @@
 	const passengersComplete = $derived(
 		bookingSchemas.gates.passengers.safeParse(formValues).success
 	);
+	const documentsComplete = $derived(
+		mode !== 'create' || passengers.every((row) => row.front !== null && row.back !== null)
+	);
+	const passengersStepComplete = $derived(passengersComplete && documentsComplete);
 	const currentPax = $derived(passengers[currentPassenger]);
-	const paxProgressFieldCount = ROSTER_FIELDS.length;
+	const paxProgressFieldCount = $derived(ROSTER_FIELDS.length + (mode === 'create' ? 2 : 0));
 	const fullyFilledPax = $derived(
 		passengers.filter((row) => filledFieldCount(row) === paxProgressFieldCount).length
 	);
@@ -661,7 +755,7 @@
 			joinDateTime(triggerStartDate, triggerStartTime) !== '' ||
 			joinDateTime(triggerEndDate, triggerEndTime) !== ''
 	);
-	const allRequiredComplete = $derived(bookingComplete && stayComplete && passengersComplete);
+	const allRequiredComplete = $derived(bookingComplete && stayComplete && passengersStepComplete);
 	const stepProgress = $derived([
 		[bookingType !== '', name.trim() !== '', agentId !== '', scheduledDate !== '', scheduledTime !== ''].filter(
 			Boolean
@@ -682,11 +776,13 @@
 							row.tourist_type !== '',
 							row.nationality !== '',
 							row.id_type !== '',
-							row.id_value.trim() !== ''
+							row.id_value.trim() !== '',
+							row.front !== null,
+							row.back !== null
 						].filter(Boolean).length,
 					0
 				) /
-				(passengers.length * 8),
+				(passengers.length * paxProgressFieldCount),
 		[
 			whatsapp.trim() !== '',
 			paymentType !== '',
@@ -733,7 +829,7 @@
 			id: 'passengers',
 			label: 'Passengers',
 			description: 'Switch passengers in the order list, then complete each passenger before continuing.',
-			complete: passengersComplete,
+			complete: passengersStepComplete,
 			error: passengersError
 		},
 		{
@@ -756,10 +852,41 @@
 	let stepHeading = $state<HTMLHeadingElement | null>(null);
 	let stepPanel = $state<HTMLElement | null>(null);
 
+	// Review thumbnails are object URLs for the selected files.
+	let reviewPreviews = $state<{ front: string | null; back: string | null }[]>([]);
+	let reviewImageOpen = $state(false);
+	let reviewImageSrc = $state<string | null>(null);
+	let reviewImageTitle = $state('');
+
+	$effect(() => {
+		if (currentStep !== 4 || mode !== 'create') {
+			reviewPreviews = [];
+			return;
+		}
+		const urls = passengers.map((row) => ({
+			front: row.front ? URL.createObjectURL(row.front) : null,
+			back: row.back ? URL.createObjectURL(row.back) : null
+		}));
+		reviewPreviews = urls;
+		return () => {
+			for (const url of urls) {
+				if (url.front) URL.revokeObjectURL(url.front);
+				if (url.back) URL.revokeObjectURL(url.back);
+			}
+		};
+	});
+
+	function showReviewImage(src: string | null, title: string): void {
+		if (!src) return;
+		reviewImageSrc = src;
+		reviewImageTitle = title;
+		reviewImageOpen = true;
+	}
+
 	const stepGate = $derived([
 		bookingComplete,
 		stayComplete,
-		passengersComplete,
+		passengersStepComplete,
 		true,
 		allRequiredComplete
 	]);
@@ -794,7 +921,7 @@
 		})
 	);
 	const currentDraftJSON = $derived(JSON.stringify(currentDraftData));
-	const isDirty = $derived(currentDraftJSON !== serverBaselineJSON);
+	const isDirty = $derived(currentDraftJSON !== serverBaselineJSON || hasFiles);
 	const draftStatusText = $derived(
 		draftState === 'saved'
 			? 'Draft saved'
@@ -811,8 +938,10 @@
 		const json = currentDraftJSON;
 		const step = currentStep;
 		const passenger = currentPassenger;
-		if (json === serverBaselineJSON) {
+		if (json === serverBaselineJSON && !hasFiles) {
 			clearBookingDraft(draftKey);
+			if (storageKey) void clearDraftImages(storageKey);
+			savedImageSignature = '';
 			lastSavedSignature = null;
 			draftState = 'idle';
 			hideDraftSaved();
@@ -852,6 +981,27 @@
 		return category === ''
 			? 'No category'
 			: (paxCategoryLabels[category as keyof typeof paxCategoryLabels] ?? category);
+	}
+	function genderLabel(row: PassengerRow): string {
+		return row.gender === ''
+			? 'Gender not set'
+			: (genderLabels[row.gender as keyof typeof genderLabels] ?? row.gender);
+	}
+	function ageLabel(row: PassengerRow): string {
+		const year = Number(row.birth_year);
+		return row.birth_year.trim() !== '' && Number.isFinite(year)
+			? `${currentYear - year} years`
+			: 'Age not set';
+	}
+	function touristLabel(row: PassengerRow): string {
+		return row.tourist_type === ''
+			? 'Not set'
+			: (touristTypeLabels[row.tourist_type as keyof typeof touristTypeLabels] ?? row.tourist_type);
+	}
+	function initials(row: PassengerRow): string {
+		const parts = row.name.trim().split(/\s+/).filter(Boolean);
+		if (parts.length === 0) return '?';
+		return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 	}
 	const triggerStart = $derived(joinDateTime(triggerStartDate, triggerStartTime));
 	const triggerEnd = $derived(joinDateTime(triggerEndDate, triggerEndTime));
@@ -901,11 +1051,16 @@
 
 	function validateStep(index: number): Record<string, string> {
 		const schema = bookingSchemas.stepSchemas[index];
-		return zodFieldErrors(schema?.safeParse(formValues).error);
+		const errors = zodFieldErrors(schema?.safeParse(formValues).error);
+		if (index === 2) Object.assign(errors, documentErrors());
+		return errors;
 	}
 
 	function validateAll(): Record<string, string> {
-		return zodFieldErrors(bookingSchemas.full.safeParse(formValues).error);
+		return {
+			...zodFieldErrors(bookingSchemas.full.safeParse(formValues).error),
+			...documentErrors()
+		};
 	}
 
 	function clearStepErrors(index: number): void {
@@ -1004,6 +1159,10 @@
 		const next = { ...fieldErrors };
 		delete next[key];
 		fieldErrors = next;
+	}
+
+	function setErrorAt(key: string, message: string): void {
+		fieldErrors = { ...fieldErrors, [key]: message };
 	}
 
 	function clearFieldError(event: Event): void {
@@ -1107,6 +1266,18 @@
 		};
 	}
 
+	// Files stay on their row until submit, so a reorder or step change keeps
+	// them with the passenger while the payload uses the submitted position.
+	function documentUploads(): PassengerDocumentUpload[] {
+		return passengers.flatMap((row, index) => {
+			const position = index + 1;
+			const uploads: PassengerDocumentUpload[] = [];
+			if (row.front) uploads.push({ position, side: 'front', file: row.front });
+			if (row.back) uploads.push({ position, side: 'back', file: row.back });
+			return uploads;
+		});
+	}
+
 	async function focusFirstInvalid(only?: Record<string, string>): Promise<void> {
 		const source = only ?? fieldErrors;
 		const keys = new Set(Object.keys(source));
@@ -1171,9 +1342,11 @@
 		}
 		submitting = true;
 		try {
-			await onSave(buildPayload());
+			await onSave(buildPayload(), documentUploads());
 			draftPaused = true;
 			clearBookingDraft(draftKey);
+			if (storageKey) void clearDraftImages(storageKey);
+			savedImageSignature = '';
 			lastSavedSignature = null;
 			draftState = 'idle';
 			hideDraftSaved();
@@ -1212,6 +1385,8 @@
 		if (fresh) {
 			draftPaused = true;
 			clearBookingDraft(draftKey);
+			if (storageKey) void clearDraftImages(storageKey);
+			savedImageSignature = '';
 			lastSavedSignature = null;
 			draftState = 'idle';
 			hideDraftSaved();
@@ -1252,6 +1427,8 @@
 		clearOpen = false;
 		hideDraftSaved();
 		clearBookingDraft(draftKey);
+		if (storageKey) void clearDraftImages(storageKey);
+		savedImageSignature = '';
 		lastSavedSignature = null;
 		applyStart(serverStart);
 		fieldErrors = {};
@@ -1602,7 +1779,7 @@
 					{#each passengers as passenger, index (index)}
 						{@const isCurrent = index === currentPassenger}
 						{@const filled = filledFieldCount(passenger)}
-						{@const filledPct = Math.round((filled / ROSTER_FIELDS.length) * 100)}
+						{@const filledPct = Math.round((filled / paxProgressFieldCount) * 100)}
 						<Badge
 							variant={isCurrent ? 'default' : 'ghost'}
 							class="h-auto gap-1 rounded-full py-1 pr-1 pl-1 {isCurrent
@@ -1616,7 +1793,7 @@
 								aria-current={isCurrent ? 'true' : undefined}
 								aria-label={`Edit PAX ${index + 1}${passenger.name.trim()
 									? ` - ${passenger.name.trim()}`
-									: ''}; ${filled} of ${ROSTER_FIELDS.length} fields filled`}
+									: ''}; ${filled} of ${paxProgressFieldCount} fields filled`}
 								class="flex min-w-0 items-center gap-2 py-0.5 pr-1 pl-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 							>
 								<Progress.ProgressCircle
@@ -1624,7 +1801,7 @@
 									value={filledPct}
 									label={`${index + 1}`}
 									labelClass="text-[9px] font-semibold tabular-nums"
-									aria-label={`Passenger ${index + 1}: ${filled} of ${ROSTER_FIELDS.length} fields filled`}
+									aria-label={`Passenger ${index + 1}: ${filled} of ${paxProgressFieldCount} fields filled`}
 									trackClass={isCurrent ? 'text-primary-foreground/25' : 'text-border'}
 									progressClass={isCurrent ? 'text-primary-foreground' : 'text-muted-foreground'}
 								/>
@@ -1699,15 +1876,20 @@
 
 			<div class="overflow-hidden rounded-2xl border border-border/70">
 				<div class="p-4 sm:p-5">
-					<PassengerEditor
-						index={currentPassenger}
-						bind:row={passengers[currentPassenger]}
-						{nationalities}
-						errors={fieldErrors}
-						disabled={submitting}
-						childrenFull={paxCounts.children >= 4}
-						onclearerror={clearErrorAt}
-					/>
+					{#key currentPax}
+						<PassengerEditor
+							index={currentPassenger}
+							bind:row={passengers[currentPassenger]}
+							{nationalities}
+							errors={fieldErrors}
+							disabled={submitting}
+							childrenFull={paxCounts.children >= 4}
+							requireIdValue={mode === 'create'}
+							requireDocuments={mode === 'create'}
+							onclearerror={clearErrorAt}
+							onfileerror={setErrorAt}
+						/>
+					{/key}
 				</div>
 			</div>
 				</div>
@@ -1938,12 +2120,45 @@
 								</Alert.Description>
 							</Alert.Root>
 						{/if}
-						<div class="overflow-hidden rounded-2xl border border-border/70">
-							<div
-								class="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 bg-muted/20 p-5"
-							>
-								<div class="min-w-0">
-									<h3 class="truncate text-lg font-semibold tracking-tight">
+						<div class="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/70">
+							<section aria-labelledby="review-booking-heading">
+								<header class="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3 sm:px-6">
+									<div class="flex items-start gap-3">
+										<span
+											aria-hidden="true"
+											class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border border-border/70 bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+											>1</span
+										>
+										<div>
+											<h4
+												id="review-booking-heading"
+												class="flex items-center gap-2 text-sm font-semibold"
+											>
+												<CalendarDaysIcon
+													class="size-4 text-muted-foreground"
+													aria-hidden="true"
+												/>
+												Booking
+											</h4>
+											<p class="mt-0.5 text-xs text-muted-foreground">
+												Agent, schedule and reservation type
+											</p>
+										</div>
+									</div>
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										class="-mr-2 h-8 gap-1.5 px-2 text-muted-foreground"
+										onclick={() => goToStep(0)}
+										aria-label="Edit booking details"
+									>
+										<PencilIcon class="size-3.5" />
+										Edit
+									</Button>
+								</header>
+								<div class="px-5 pb-5 sm:px-6">
+									<h3 class="text-xl font-semibold tracking-tight">
 										{name.trim() === '' ? 'Untitled booking' : name}
 									</h3>
 									<p class="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
@@ -1954,7 +2169,7 @@
 										<span>{bookingType === '' ? 'Type not set' : bookingTypeLabels[bookingType as keyof typeof bookingTypeLabels] ?? bookingType}</span>
 									</p>
 									<p
-										class="mt-3 flex items-center gap-1.5 text-xs font-medium {allRequiredComplete
+										class="mt-2 flex items-center gap-1.5 text-xs font-medium {allRequiredComplete
 											? 'text-foreground'
 											: 'text-destructive'}"
 									>
@@ -1967,80 +2182,134 @@
 										{allRequiredComplete ? 'Ready to save' : 'Needs details'}
 									</p>
 								</div>
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onclick={() => goToStep(0)}
-									aria-label="Edit booking details"
-								>
-									<PencilIcon class="size-3.5" />
-									Edit booking
-								</Button>
-							</div>
+							</section>
 
-							<div class="grid md:grid-cols-2">
-								<section class="p-5 md:border-r md:border-border/60">
-									<div class="flex items-center justify-between gap-2">
-										<h4 class="flex items-center gap-2 text-sm font-semibold">
-											<BedDoubleIcon class="size-4 text-muted-foreground" aria-hidden="true" />
-											Stay
-										</h4>
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											class="-mr-2 h-8 gap-1.5 px-2 text-muted-foreground"
-											onclick={() => goToStep(1)}
-											aria-label="Edit stay details"
+							<section aria-labelledby="review-stay-heading">
+								<header class="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3 sm:px-6">
+									<div class="flex items-start gap-3">
+										<span
+											aria-hidden="true"
+											class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border border-border/70 bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+											>2</span
 										>
-											<PencilIcon class="size-3.5" />
-											Edit
-										</Button>
-									</div>
-									<div class="mt-3 flex flex-wrap items-center gap-2">
-										<p
-											class="text-sm font-medium {checkIn === '' || checkOut === ''
-												? 'text-muted-foreground'
-												: ''}"
-										>
-											{stayDatesLabel}
-										</p>
-										{#if stayNights > 0}
-											<span
-												class="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-foreground"
+										<div>
+											<h4
+												id="review-stay-heading"
+												class="flex items-center gap-2 text-sm font-semibold"
 											>
-												{stayNightsLabel}
-											</span>
-										{/if}
+												<BedDoubleIcon
+													class="size-4 text-muted-foreground"
+													aria-hidden="true"
+												/>
+												Stay
+											</h4>
+											<p class="mt-0.5 text-xs text-muted-foreground">
+												Dates, rooms and property
+											</p>
+										</div>
 									</div>
-									<p class="mt-1 text-sm text-muted-foreground">
-										{roomCount}
-										{roomCount === '1' ? 'room' : 'rooms'} · {stayDisplayName === ''
-											? 'No stay selected'
-											: stayDisplayName} · {roomDisplayName === '' ? 'No room selected' : roomDisplayName}
-									</p>
-								</section>
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										class="-mr-2 h-8 gap-1.5 px-2 text-muted-foreground"
+										onclick={() => goToStep(1)}
+										aria-label="Edit stay details"
+									>
+										<PencilIcon class="size-3.5" />
+										Edit
+									</Button>
+								</header>
+								<dl class="grid gap-4 px-5 pb-5 sm:grid-cols-2 sm:px-6 lg:grid-cols-5">
+									<div class="sm:col-span-2">
+										<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Stay dates
+										</dt>
+										<dd class="mt-1 flex flex-wrap items-center gap-2 text-sm font-medium">
+											<span
+												class={checkIn === '' || checkOut === '' ? 'text-muted-foreground' : ''}
+												>{stayDatesLabel}</span
+											>
+											{#if stayNights > 0}
+												<span
+													class="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-foreground"
+													>{stayNightsLabel}</span
+												>
+											{/if}
+											{#if selectedStay?.archived_at}
+												<Badge variant="outline">Stay archived</Badge>
+											{/if}
+											{#if selectedRoom?.archived_at}
+												<Badge variant="outline">Room archived</Badge>
+											{/if}
+										</dd>
+									</div>
+									<div>
+										<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Rooms
+										</dt>
+										<dd class="mt-1 text-sm">
+											{roomCount}
+											{roomCount === '1' ? 'room' : 'rooms'}
+										</dd>
+									</div>
+									<div>
+										<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Stay
+										</dt>
+										<dd class="mt-1 text-sm break-words">
+											{stayDisplayName === '' ? 'No stay selected' : stayDisplayName}
+										</dd>
+									</div>
+									<div>
+										<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Room
+										</dt>
+										<dd class="mt-1 text-sm break-words">
+											{roomDisplayName === '' ? 'No room selected' : roomDisplayName}
+										</dd>
+									</div>
+								</dl>
+							</section>
 
-								<section class="border-t border-border/60 p-5 md:border-t-0">
-									<div class="flex items-center justify-between gap-2">
-										<h4 class="flex items-center gap-2 text-sm font-semibold">
-											<UsersIcon class="size-4 text-muted-foreground" aria-hidden="true" />
-											Passengers
-										</h4>
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											class="-mr-2 h-8 gap-1.5 px-2 text-muted-foreground"
-											onclick={() => goToStep(2)}
-											aria-label="Edit passengers"
+							<section aria-labelledby="review-passengers-heading">
+								<header class="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3 sm:px-6">
+									<div class="flex items-start gap-3">
+										<span
+											aria-hidden="true"
+											class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border border-border/70 bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+											>3</span
 										>
-											<PencilIcon class="size-3.5" />
-											Edit
-										</Button>
+										<div>
+											<h4
+												id="review-passengers-heading"
+												class="flex items-center gap-2 text-sm font-semibold"
+											>
+												<UsersIcon
+													class="size-4 text-muted-foreground"
+													aria-hidden="true"
+												/>
+												Passengers
+											</h4>
+											<p class="mt-0.5 text-xs text-muted-foreground">
+												Roster, identity and documents
+											</p>
+										</div>
 									</div>
-									<div class="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										class="-mr-2 h-8 gap-1.5 px-2 text-muted-foreground"
+										onclick={() => goToStep(2)}
+										aria-label="Edit passengers"
+									>
+										<PencilIcon class="size-3.5" />
+										Edit
+									</Button>
+								</header>
+								<div class="px-5 pb-5 sm:px-6">
+									<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 pb-4">
 										<p class="text-sm font-medium">
 											{passengers.length}
 											{passengers.length === 1 ? 'passenger' : 'passengers'}
@@ -2049,32 +2318,130 @@
 											{paxBreakdown === '' ? 'No categories' : paxBreakdown}
 										</p>
 									</div>
-									<ul class="mt-2 grid gap-x-5 gap-y-1.5 lg:grid-cols-2">
+									<div class="grid gap-3">
 										{#each passengers as passenger, index (index)}
-											<li class="flex items-center justify-between gap-3 text-sm">
-												<span class="truncate">
-													{passenger.name.trim() === ''
-														? `Passenger ${index + 1}`
-														: passenger.name}
-												</span>
-												<span class="shrink-0 text-xs text-muted-foreground">
-													{paxCategoryLabel(passenger.pax_category)}
-												</span>
-											</li>
+											{@const preview = reviewPreviews[index]}
+											{@const idType =
+												passenger.id_type === ''
+													? 'ID type not set'
+													: (idTypeLabels[passenger.id_type as keyof typeof idTypeLabels] ?? passenger.id_type)}
+											{@const idValue = passenger.id_value.trim()}
+											<article class="rounded-xl border border-border/60 bg-muted/10 p-4 sm:p-5">
+												<div class="flex flex-wrap items-start justify-between gap-3">
+													<div class="flex min-w-0 items-center gap-3">
+														<span
+															aria-hidden="true"
+															class="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold tracking-wide text-secondary-foreground uppercase"
+														>
+															{initials(passenger)}
+														</span>
+														<div class="min-w-0">
+															<p class="truncate text-base font-semibold">
+																{passenger.name.trim() === '' ? `Passenger ${index + 1}` : passenger.name}
+															</p>
+															<p class="mt-0.5 text-xs text-muted-foreground">
+																{genderLabel(passenger)} · {ageLabel(passenger)} · {passenger.nationality === '' ? 'Nationality not set' : passenger.nationality}
+															</p>
+														</div>
+													</div>
+													<Badge variant="secondary">{paxCategoryLabel(passenger.pax_category)}</Badge>
+												</div>
+												<div class="mt-4 grid gap-5 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] md:gap-6">
+													<dl class="grid content-start gap-3">
+														<div>
+															<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+																Tourist type
+															</dt>
+															<dd class="mt-1 text-sm">{touristLabel(passenger)}</dd>
+														</div>
+														<div>
+															<dt class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+																Identity
+															</dt>
+															<dd class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+																<span class="text-sm">{idType}</span>
+																{#if idValue !== ''}
+																	<span class="font-mono text-sm tracking-wide break-all">{idValue}</span>
+																{:else if mode === 'edit'}
+																	<span class="text-sm text-muted-foreground">Stored value kept</span>
+																{:else}
+																	<span class="text-sm text-muted-foreground">No value</span>
+																{/if}
+															</dd>
+														</div>
+													</dl>
+													{#if mode === 'create'}
+														<div class="grid grid-cols-2 gap-3">
+															{#each [{ side: 'front', label: 'Front' }, { side: 'back', label: 'Back' }] as image (image.side)}
+																{@const url = image.side === 'front' ? preview?.front : preview?.back}
+																<figure class="min-w-0">
+																	{#if url}
+																		<button
+																			type="button"
+																			class="group relative block w-full overflow-hidden rounded-lg border border-border/60 bg-background outline-none transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-ring/40"
+																			onclick={() => showReviewImage(url, `${image.label} image · ${passenger.name.trim() || `Passenger ${index + 1}`}`)}
+																			aria-label={`View ${image.label.toLowerCase()} image for ${passenger.name.trim() || `passenger ${index + 1}`}`}
+																		>
+																			<img
+																				src={url}
+																				alt={`${image.label} identity image`}
+																				class="aspect-[1.6/1] w-full object-contain"
+																			/>
+																			<span
+																				class="pointer-events-none absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-background/85 text-foreground shadow-sm backdrop-blur-sm"
+																			>
+																				<EyeIcon class="size-3.5" aria-hidden="true" />
+																			</span>
+																			<span
+																				class="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-background/90 via-background/50 to-transparent px-2 pt-8 pb-1.5 text-[11px] font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+																			>
+																				<span>{image.label}</span>
+																				<span>View</span>
+																			</span>
+																		</button>
+																	{:else}
+																		<div class="grid aspect-[1.6/1] place-items-center rounded-lg border border-dashed border-border/70 text-xs text-muted-foreground">
+																			{image.label} missing
+																		</div>
+																	{/if}
+																	<figcaption class="mt-1.5 text-[11px] text-muted-foreground">
+																		{image.label} image
+																	</figcaption>
+																</figure>
+															{/each}
+														</div>
+													{/if}
+												</div>
+											</article>
 										{/each}
-									</ul>
-								</section>
-							</div>
+									</div>
+								</div>
+							</section>
 
-							<section class="border-t border-border/60 p-5">
-								<div class="flex items-center justify-between gap-2">
-									<h4 class="flex items-center gap-2 text-sm font-semibold">
-										<SlidersHorizontalIcon
-											class="size-4 text-muted-foreground"
+							<section aria-labelledby="review-settings-heading">
+								<header class="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-3 sm:px-6">
+									<div class="flex items-start gap-3">
+										<span
 											aria-hidden="true"
-										/>
-										Settings
-									</h4>
+											class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border border-border/70 bg-background text-[11px] font-medium tabular-nums text-muted-foreground"
+											>4</span
+										>
+										<div>
+											<h4
+												id="review-settings-heading"
+												class="flex items-center gap-2 text-sm font-semibold"
+											>
+												<SlidersHorizontalIcon
+													class="size-4 text-muted-foreground"
+													aria-hidden="true"
+												/>
+												Settings
+											</h4>
+											<p class="mt-0.5 text-xs text-muted-foreground">
+												Payment, messaging and automation
+											</p>
+										</div>
+									</div>
 									<Button
 										type="button"
 										variant="ghost"
@@ -2086,21 +2453,64 @@
 										<PencilIcon class="size-3.5" />
 										Edit
 									</Button>
+								</header>
+								<div class="space-y-4 px-5 pb-5 sm:px-6">
+									<div class="space-y-2">
+										<h5 class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Payment and messaging
+										</h5>
+										<dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+										<div>
+											<dt class="text-xs text-muted-foreground">Payment</dt>
+											<dd class="mt-0.5 text-sm">{paymentType === '' ? 'Not set' : paymentLabel}</dd>
+										</div>
+										<div>
+											<dt class="text-xs text-muted-foreground">WhatsApp</dt>
+											<dd class="mt-0.5 text-sm break-words">{whatsapp.trim() === '' ? 'Agent default' : whatsapp}</dd>
+										</div>
+										<div>
+											<dt class="text-xs text-muted-foreground">Phase 2 accelerator</dt>
+											<dd class="mt-0.5 text-sm">{accelerator === '' ? 'Default' : accelerator}</dd>
+										</div>
+										<div>
+											<dt class="text-xs text-muted-foreground">QR zoom</dt>
+											<dd class="mt-0.5 text-sm">{paymentType === 'QR_CODE' ? (qrZoom === '' ? 'Default' : qrZoom) : 'Not used'}</dd>
+										</div>
+										</dl>
+									</div>
+									<div class="space-y-2 border-t border-border/60 pt-4">
+										<h5 class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+											Automation
+										</h5>
+										<dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+										<div>
+											<dt class="text-xs text-muted-foreground">Booking alert</dt>
+											<dd class="mt-0.5 text-sm">{alertMinutes === '' ? 'No alert' : `${alertMinutes} min`}</dd>
+										</div>
+										<div>
+											<dt class="text-xs text-muted-foreground">Automatic trigger</dt>
+											<dd class="mt-0.5 text-sm">{triggerWindowLabel}</dd>
+										</div>
+										</dl>
+									</div>
 								</div>
-								<dl class="mt-3 grid gap-3 sm:grid-cols-2">
-									<div>
-										<dt class="text-xs text-muted-foreground">Payment</dt>
-										<dd class="mt-0.5 text-sm">
-											{paymentType === '' ? 'No payment type selected' : paymentLabel}
-										</dd>
-									</div>
-									<div>
-										<dt class="text-xs text-muted-foreground">Automatic trigger</dt>
-										<dd class="mt-0.5 text-sm">{triggerWindowLabel}</dd>
-									</div>
-								</dl>
 							</section>
 						</div>
+
+						<Dialog.Root bind:open={reviewImageOpen}>
+							<Dialog.Content class="sm:max-w-3xl">
+								<Dialog.Header>
+									<Dialog.Title>{reviewImageTitle}</Dialog.Title>
+								</Dialog.Header>
+								{#if reviewImageSrc}
+									<img
+										src={reviewImageSrc}
+										alt={reviewImageTitle}
+										class="max-h-[70vh] w-full rounded-lg border object-contain"
+									/>
+								{/if}
+							</Dialog.Content>
+						</Dialog.Root>
 					{/if}
 				</div>
 			</div>

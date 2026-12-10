@@ -289,11 +289,11 @@ func isValidIDType(v string) bool {
 	return false
 }
 
-func isFourASCIIDigits(s string) bool {
-	if len(s) != 4 {
+func isASCIIDigits(s string, length int) bool {
+	if len(s) != length {
 		return false
 	}
-	for i := 0; i < 4; i++ {
+	for i := range length {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
@@ -353,8 +353,8 @@ func ValidateRoster(passengers []PassengerInput, counts PaxCountsInput) (model.P
 			}
 		}
 		if idOK && p.IDType == string(model.IDTypeAadhaar) {
-			if p.IDValue != "" && !isFourASCIIDigits(p.IDValue) {
-				errs[prefix+".id_value"] = "id_value must be exactly 4 digits"
+			if p.IDValue != "" && !isASCIIDigits(p.IDValue, 12) {
+				errs[prefix+".id_value"] = "id_value must be exactly 12 digits"
 			}
 		}
 		if idOK && (p.IDType == string(model.IDTypePassport) || p.IDType == string(model.IDTypePANCard)) {

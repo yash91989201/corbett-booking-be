@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,8 +22,10 @@ import (
 )
 
 const (
-	// MaxDocumentBytes caps one identity image upload.
-	MaxDocumentBytes    = 8 << 20
+	// MinDocumentBytes keeps identity images legible; MaxDocumentBytes caps
+	// one identity image upload.
+	MinDocumentBytes    = 30 << 10
+	MaxDocumentBytes    = 2 << 20
 	maxDocumentPixels   = 16_000_000
 	maxDocumentSide     = 8192
 	documentStagingTTL  = 15 * time.Minute
@@ -40,6 +43,90 @@ type DocumentContent struct {
 func (s *BookingService) UseDocuments(documents repository.BookingDocumentRepository, store storage.Storage) {
 	s.documents = documents
 	s.storage = store
+}
+
+// DocumentUpload is one optional create-time image. Position is the
+// submitted 1-based roster position; Open is called once.
+type DocumentUpload struct {
+	Position  int
+	Side      model.DocumentSide
+	MediaType string
+	Open      func() (io.ReadCloser, error)
+}
+
+// stageDocumentUploads validates every upload and stages its metadata and
+// object. A failure discards the uploads staged so far, leaving no booking or
+// attachment visible.
+func (s *BookingService) stageDocumentUploads(passengers []model.BookingPassenger, uploads []DocumentUpload) ([]*model.BookingDocument, error) {
+	if len(uploads) == 0 {
+		return nil, nil
+	}
+	if s.documents == nil || s.storage == nil {
+		return nil, errors.New("document storage is not configured")
+	}
+	staged := make([]*model.BookingDocument, 0, len(uploads))
+	fail := func(err error) ([]*model.BookingDocument, error) {
+		for _, document := range staged {
+			s.discardDocument(document)
+		}
+		return nil, err
+	}
+	seen := make(map[string]bool, len(uploads))
+	for _, upload := range uploads {
+		if upload.Position < 1 || upload.Position > len(passengers) {
+			return fail(BookingFieldErrors{"passengers": "document passenger position is unknown"})
+		}
+		side, ok := model.ParseDocumentSide(string(upload.Side))
+		if !ok {
+			return fail(BookingFieldErrors{"document": "document side is invalid"})
+		}
+		passenger := passengers[upload.Position-1]
+		field := fmt.Sprintf("passengers[%d].documents.%s", upload.Position-1, strings.ToLower(string(side)))
+		key := fmt.Sprintf("%d:%s", upload.Position, side)
+		if seen[key] {
+			return fail(BookingFieldErrors{field: "each document side may be uploaded once"})
+		}
+		seen[key] = true
+		data, err := readDocumentUpload(upload)
+		if err != nil {
+			return fail(BookingFieldErrors{field: err.Error()})
+		}
+		mediaType, err := validateDocumentImage(upload.MediaType, data)
+		if err != nil {
+			return fail(BookingFieldErrors{field: err.Error()})
+		}
+		expires := time.Now().Add(documentStagingTTL)
+		passengerID := passenger.ID
+		document := &model.BookingDocument{
+			ID: uuid.NewString(), PassengerID: &passengerID, Side: side, MediaType: mediaType,
+			Size: int64(len(data)), State: model.DocumentStateStaging, ExpiresAt: &expires,
+		}
+		if err := s.documents.Stage(document); err != nil {
+			return fail(err)
+		}
+		staged = append(staged, document)
+		if err := s.storage.Save(document.ObjectKey, bytes.NewReader(data)); err != nil {
+			return fail(err)
+		}
+	}
+	return staged, nil
+}
+
+// readDocumentUpload reads at most one image and rejects a larger part.
+func readDocumentUpload(upload DocumentUpload) ([]byte, error) {
+	body, err := upload.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, MaxDocumentBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxDocumentBytes {
+		return nil, fmt.Errorf("document image must be between %d KB and %d MB", MinDocumentBytes>>10, MaxDocumentBytes>>20)
+	}
+	return data, nil
 }
 
 // PutDocument validates and stages an image, then attaches it inside the
@@ -65,9 +152,6 @@ func (s *BookingService) PutDocument(u *model.User, bookingID, passengerID, side
 	passenger, ok := findPassenger(passengers, passengerID)
 	if !ok {
 		return repository.ErrBookingNotFound
-	}
-	if passenger.IDType == model.IDTypeAadhaar {
-		return BookingFieldErrors{"document": "Aadhaar documents are not accepted."}
 	}
 	mediaType, err := validateDocumentImage(declared, data)
 	if err != nil {
@@ -251,11 +335,8 @@ func findPassenger(passengers []model.BookingPassenger, id string) (model.Bookin
 
 // validateDocumentImage bounds decoding by format, side, and pixel count.
 func validateDocumentImage(declared string, data []byte) (string, error) {
-	if len(data) == 0 {
-		return "", errors.New("document image is empty")
-	}
-	if len(data) > MaxDocumentBytes {
-		return "", fmt.Errorf("document image must be at most %d MiB", MaxDocumentBytes>>20)
+	if len(data) < MinDocumentBytes || len(data) > MaxDocumentBytes {
+		return "", fmt.Errorf("document image must be between %d KB and %d MB", MinDocumentBytes>>10, MaxDocumentBytes>>20)
 	}
 	mediaType, _, err := mime.ParseMediaType(declared)
 	if err != nil || (mediaType != "image/jpeg" && mediaType != "image/png") {

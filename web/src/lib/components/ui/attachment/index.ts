@@ -11,6 +11,7 @@ import Root, {
 	type AttachmentOrientation,
 	type AttachmentSize,
 	type AttachmentState,
+	type AttachmentVariant,
 } from "./attachment.svelte";
 
 export {
@@ -24,6 +25,7 @@ export {
 	Action,
 	Trigger,
 	attachmentVariants,
+	type AttachmentVariant,
 	type AttachmentSize,
 	type AttachmentOrientation,
 	type AttachmentState,

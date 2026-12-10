@@ -58,17 +58,17 @@ export interface IDValueSpec {
 	inputMode: 'numeric' | 'text';
 }
 
-// Aadhaar is intentionally limited to a masked last-four reference by the API;
-// the full 12-digit number is never accepted.
+// Aadhaar accepts the full 12-digit value; the API encrypts it at rest and
+// returns it in full to authorized readers.
 export function idValueSpec(idType: string, nationality: string): IDValueSpec | null {
 	switch (idType) {
 		case 'AADHAAR':
 			return {
-				maxLength: 4,
-				placeholder: 'Last 4 digits (e.g. 1234)',
-				hint: 'Only the last 4 Aadhaar digits are accepted; never enter the full 12-digit number.',
-				error: 'Enter the last 4 Aadhaar digits.',
-				pattern: /^[0-9]{4}$/,
+				maxLength: 12,
+				placeholder: '1234 5678 9012',
+				hint: 'Enter the full 12-digit Aadhaar number.',
+				error: 'Enter the full 12-digit Aadhaar number.',
+				pattern: /^[0-9]{12}$/,
 				inputMode: 'numeric'
 			};
 		case 'PAN_CARD':

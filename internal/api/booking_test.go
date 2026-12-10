@@ -22,7 +22,7 @@ type createdBookingResult struct {
 }
 
 func bookingBody(agentID string) string {
-	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"1234"}]}`, agentID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"123412341234"}]}`, agentID)
 }
 
 func createBooking(t *testing.T, e *apiEnvironment, cookie, agentID string) createdBookingResult {
@@ -126,7 +126,7 @@ func TestBookingHTTP(t *testing.T) {
 	identity := e.send(t, apiRequest{method: "GET", path: identityPath, cookie: gc})
 	expectStatus(t, identity, 200)
 	identityBody := decodeBody[map[string]any](t, identity)
-	if identity.Header().Get("Cache-Control") != "no-store" || len(identityBody) != 2 || identityBody["id_type"] != "AADHAAR" || identityBody["id_value"] != "XXXX-XXXX-1234" {
+	if identity.Header().Get("Cache-Control") != "no-store" || len(identityBody) != 2 || identityBody["id_type"] != "AADHAAR" || identityBody["id_value"] != "123412341234" {
 		t.Fatalf("identity: %s", identity.Body.String())
 	}
 	feedback := e.send(t, apiRequest{method: "PUT", path: path + "/feedback", cookie: gc, body: `{"agent_feedback":"hello"}`})
@@ -225,7 +225,7 @@ func TestBookingHTTPRoleAndAssignmentAccess(t *testing.T) {
 		identity := e.send(t, apiRequest{method: http.MethodGet, path: identityPath, cookie: cookie})
 		expectStatus(t, identity, http.StatusOK)
 		value := decodeBody[map[string]any](t, identity)
-		if len(value) != 2 || value["id_type"] != "AADHAAR" || value["id_value"] != "XXXX-XXXX-1234" {
+		if len(value) != 2 || value["id_type"] != "AADHAAR" || value["id_value"] != "123412341234" {
 			t.Fatalf("identity = %s", identity.Body.String())
 		}
 	}
@@ -440,5 +440,29 @@ func TestBookingHTTPBookingType(t *testing.T) {
 	expectStatus(t, after, http.StatusOK)
 	if got := decodeBody[bookingTypeDetail](t, after); got.Booking.BookingType == nil || *got.Booking.BookingType != "foreigner" {
 		t.Fatalf("booking_type after agent patch = %v, want foreigner", got.Booking.BookingType)
+	}
+}
+
+func TestBookingHTTPRequiresIdentityOnCreate(t *testing.T) {
+	e := newAPIEnvironment(t)
+	admin := seedStaff(t, e, "identity-admin", "identity-admin@example.com", model.RoleAdmin, testPassword, nil)
+	agent := seedStaff(t, e, "identity-agent", "identity-agent@example.com", model.RoleAgent, testPassword, nil)
+	ac := e.signIn(t, admin.ID)
+
+	missing := strings.Replace(bookingBody(agent.ID), `"id_value":"123412341234"`, `"id_value":""`, 1)
+	detail := expectError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: missing}), http.StatusUnprocessableEntity, "validation_failed")
+	if detail.Fields["passengers[0].id_value"] == "" {
+		t.Fatalf("fields = %v, want passengers[0].id_value", detail.Fields)
+	}
+
+	created := createBooking(t, e, ac, agent.ID)
+	path := "/api/v1/bookings/" + created.Booking.ID
+	roster := fmt.Sprintf(`{"expected_revision":1,"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"id":%q,"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":""}]}`, created.Booking.Passengers[0].ID)
+	expectStatus(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: roster}), http.StatusOK)
+
+	identity := e.send(t, apiRequest{method: http.MethodGet, path: path + "/passengers/" + created.Booking.Passengers[0].ID + "/identity", cookie: ac})
+	expectStatus(t, identity, http.StatusOK)
+	if value := decodeBody[map[string]any](t, identity); value["id_value"] != "123412341234" {
+		t.Fatalf("identity after blank roster value = %s", identity.Body.String())
 	}
 }

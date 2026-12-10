@@ -26,7 +26,7 @@ func (h *BookingHandler) PutDocument(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The image is too large. Maximum size is 8 MiB.")
+			Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The image is too large. Maximum size is 2 MB.")
 			return
 		}
 		Error(w, http.StatusBadRequest, "invalid_body", "The image body could not be read.")

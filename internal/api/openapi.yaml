@@ -903,7 +903,7 @@ paths:
       tags: [Bookings]
       operationId: createBooking
       summary: Create a booking
-      description: Admin only. Creates a CREATED booking atomically; requires a normal cookie session and X-CSRF-Token.
+      description: Admin only. Creates a CREATED booking atomically; requires a normal cookie session and X-CSRF-Token. Send JSON to create without images. Send multipart/form-data with one `booking` JSON part and optional images named `passengers[<position>].documents.front` or `passengers[<position>].documents.back`; positions are the 1-based submitted roster positions. Images must be JPEG or PNG between 30 KB and 2 MB and may be attached for every allowed identity type, including Aadhaar. The booking and every supplied image commit together.
       parameters:
         - $ref: '#/components/parameters/BookingCSRF'
       requestBody:
@@ -912,6 +912,39 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateBookingRequest'
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [booking]
+              properties:
+                booking:
+                  type: string
+                  description: The CreateBookingRequest JSON.
+                passengers[1].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[1].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[2].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[2].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[3].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[3].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[4].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[4].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[5].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[5].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[6].documents.front:
+                  $ref: '#/components/schemas/BookingDocumentPart'
+                passengers[6].documents.back:
+                  $ref: '#/components/schemas/BookingDocumentPart'
       responses:
         '201':
           description: Created booking.
@@ -934,6 +967,12 @@ paths:
           $ref: '#/components/responses/BookingUnauthorized'
         '403':
           $ref: '#/components/responses/BookingForbidden'
+        '413':
+          description: The request or one image exceeds its size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '415':
           $ref: '#/components/responses/BookingUnsupportedMediaType'
         '422':
@@ -1184,7 +1223,7 @@ paths:
       tags: [Bookings]
       operationId: getBookingPassengerIdentity
       summary: Get a passenger identity value
-      description: Admin or currently assigned agent. Aadhaar is limited to an optional masked last-four reference; full Aadhaar numbers are never accepted.
+      description: Admin or currently assigned agent. Returns the full decrypted identity value for every identity type; document images are read through the authorized document endpoint.
       responses:
         '200':
           description: Permitted identity value, if recorded.
@@ -1222,7 +1261,7 @@ paths:
       tags: [Bookings]
       operationId: putBookingPassengerDocument
       summary: Attach or replace a passenger document image
-      description: Admin only; CREATED bookings only. Send raw JPEG or PNG bytes up to 8 MiB. Aadhaar documents are rejected. Requires X-CSRF-Token. A failed replacement leaves the previous image available.
+      description: Admin only; CREATED bookings only. Send raw JPEG or PNG bytes between 30 KB and 2 MB for any allowed identity type, including Aadhaar. Requires X-CSRF-Token. A failed replacement leaves the previous image available.
       parameters:
         - $ref: '#/components/parameters/BookingCSRF'
       requestBody:
@@ -1259,7 +1298,7 @@ paths:
         '409':
           $ref: '#/components/responses/BookingConflict'
         '413':
-          description: The image exceeds 8 MiB.
+          description: The image exceeds 2 MB.
           content:
             application/json:
               schema:
@@ -1670,7 +1709,7 @@ components:
       type: object
       additionalProperties: false
       required: [position, name, gender, age, pax_category, tourist_type, nationality, id_type]
-      description: On roster replacement, id preserves an existing passenger; omit it for a new passenger. India allows Aadhaar, passport or PAN; other nationalities require passport. Aadhaar accepts only an optional masked last-four reference, never the full number. Senior citizens must be at least 60.
+      description: On roster replacement, id preserves an existing passenger; omit it for a new passenger. India allows Aadhaar, passport or PAN; other nationalities require passport. Aadhaar accepts the full 12-digit value. Booking creation requires an identity value for every passenger; on roster replacement omit it to keep the stored value. Identity values are encrypted at rest and returned in full to authorized readers. Senior citizens must be at least 60.
       properties:
         id:
           type: string
@@ -1701,7 +1740,7 @@ components:
         id_value:
           type: [string, 'null']
           writeOnly: true
-          description: Passport or PAN value, or an optional masked last-four Aadhaar reference.
+          description: Full passport, PAN, or 12-digit Aadhaar value. Required on create; omit on roster replacement to keep the stored value.
     PassengerSummary:
       type: object
       required: [id, position, name, gender, age, pax_category, tourist_type, nationality, id_type, documents]
@@ -1739,6 +1778,10 @@ components:
           type: boolean
         back:
           type: boolean
+    BookingDocumentPart:
+      type: string
+      format: binary
+      description: A JPEG or PNG image between 30 KB and 2 MB, named passengers[<position>].documents.<front|back>.
     CatalogNameRequest:
       type: object
       additionalProperties: false

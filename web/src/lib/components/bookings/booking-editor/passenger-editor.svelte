@@ -1,4 +1,14 @@
 <script lang="ts" module>
+	export type PassengerDocumentSide = 'front' | 'back';
+
+	// One image chosen for create; the wizard resolves the roster position on
+	// submit. Files never enter a persisted draft.
+	export interface PassengerDocumentUpload {
+		position: number;
+		side: PassengerDocumentSide;
+		file: File;
+	}
+
 	// One roster row of the admin booking editor. Age stays a string so the
 	// number input keeps what the admin typed until submit converts it.
 	export interface PassengerRow {
@@ -11,6 +21,8 @@
 		nationality: string;
 		id_type: string;
 		id_value: string;
+		front: File | null;
+		back: File | null;
 	}
 
 	export function blankPassenger(): PassengerRow {
@@ -22,7 +34,9 @@
 			tourist_type: '',
 			nationality: '',
 			id_type: '',
-			id_value: ''
+			id_value: '',
+			front: null,
+			back: null
 		};
 	}
 </script>
@@ -36,9 +50,16 @@
 		paxCategoryLabels,
 		touristTypeLabels
 	} from '#lib/booking.js';
-	import { idValueFieldError } from '#lib/schema/passenger.js';
+	import { documentFileError, idValueFieldError } from '#lib/schema/passenger.js';
+	import { formatFileSize } from '#lib/format.js';
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import ImagePlusIcon from '@lucide/svelte/icons/image-plus';
 	import InfoIcon from '@lucide/svelte/icons/info';
+	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import * as Attachment from '#lib/components/ui/attachment/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { FormCombobox } from '#lib/components/ui/form/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -53,7 +74,10 @@
 		errors,
 		disabled = false,
 		childrenFull = false,
-		onclearerror
+		requireIdValue = false,
+		requireDocuments = false,
+		onclearerror,
+		onfileerror
 	}: {
 		index: number;
 		row: PassengerRow;
@@ -61,7 +85,10 @@
 		errors: Record<string, string>;
 		disabled?: boolean;
 		childrenFull?: boolean;
+		requireIdValue?: boolean;
+		requireDocuments?: boolean;
 		onclearerror?: (field: string) => void;
+		onfileerror?: (field: string, message: string) => void;
 	} = $props();
 
 	const prefix = $derived(`passengers[${index}]`);
@@ -131,6 +158,73 @@
 			onclearerror?.(`${prefix}.nationality`);
 		}
 	});
+
+	// Every allowed identity type accepts images.
+	let documentErrors = $state<Record<PassengerDocumentSide, string | undefined>>({
+		front: undefined,
+		back: undefined
+	});
+	let frontInput = $state<HTMLInputElement | null>(null);
+	let backInput = $state<HTMLInputElement | null>(null);
+	let frontPreview = $state<string | null>(null);
+	let backPreview = $state<string | null>(null);
+
+	function chooseDocument(
+		event: Event & { currentTarget: HTMLInputElement },
+		side: PassengerDocumentSide
+	): void {
+		const input = event.currentTarget;
+		const file = input.files?.[0] ?? null;
+		input.value = '';
+		if (!file) return;
+		const message = documentFileError(file);
+		if (message) {
+			documentErrors = { ...documentErrors, [side]: message };
+			onfileerror?.(`${prefix}.documents.${side}`, message);
+			return;
+		}
+		documentErrors = { ...documentErrors, [side]: undefined };
+		row[side] = file;
+		onclearerror?.(`${prefix}.documents.${side}`);
+	}
+
+	function removeDocument(side: PassengerDocumentSide): void {
+		row[side] = null;
+		documentErrors = { ...documentErrors, [side]: undefined };
+		onclearerror?.(`${prefix}.documents.${side}`);
+	}
+
+	let previewOpen = $state(false);
+	let previewSide = $state<PassengerDocumentSide>('front');
+	const previewUrl = $derived(previewSide === 'front' ? frontPreview : backPreview);
+	const previewLabel = $derived(previewSide === 'front' ? 'Front' : 'Back');
+
+	function showPreview(side: PassengerDocumentSide): void {
+		previewSide = side;
+		previewOpen = true;
+	}
+
+	$effect(() => {
+		const file = row.front;
+		if (!file) {
+			frontPreview = null;
+			return;
+		}
+		const url = URL.createObjectURL(file);
+		frontPreview = url;
+		return () => URL.revokeObjectURL(url);
+	});
+
+	$effect(() => {
+		const file = row.back;
+		if (!file) {
+			backPreview = null;
+			return;
+		}
+		const url = URL.createObjectURL(file);
+		backPreview = url;
+		return () => URL.revokeObjectURL(url);
+	});
 </script>
 
 {#snippet infoHint(label: string, text: string)}
@@ -153,6 +247,82 @@
 			<Tooltip.Content side="top">{text}</Tooltip.Content>
 		</Tooltip.Root>
 	</Tooltip.Provider>
+{/snippet}
+
+{#snippet documentField(side: PassengerDocumentSide, label: string)}
+	{@const file = row[side]}
+	{@const preview = side === 'front' ? frontPreview : backPreview}
+	{@const input = side === 'front' ? frontInput : backInput}
+	{@const message = documentErrors[side] ?? errorFor(`documents.${side}`)}
+	{@const errorId = `passenger-${index}-documents-${side}-error`}
+	<div class="min-w-0">
+		<Attachment.Root
+			variant="card"
+			state={message ? 'error' : file ? 'done' : 'idle'}
+			class={disabled ? 'opacity-60' : ''}
+		>
+			<Attachment.Trigger
+				name={`${prefix}.documents.${side}`}
+				disabled={disabled}
+				aria-label={`${file ? 'Replace' : 'Choose'} ${label.toLowerCase()} image`}
+				aria-invalid={message ? 'true' : undefined}
+				aria-describedby={message ? errorId : undefined}
+				onclick={() => input?.click()}
+			/>
+			<Attachment.Media variant="id">
+				{#if file && preview}
+					<img src={preview} alt="" />
+				{:else}
+					<ImagePlusIcon />
+				{/if}
+			</Attachment.Media>
+			<Attachment.Content>
+				<div class="flex items-start justify-between gap-2 px-0.5">
+					<div class="min-w-0">
+						<Attachment.Title>{file ? file.name : `${label} image`}</Attachment.Title>
+						<Attachment.Description>
+							{file
+								? `${label} · ${formatFileSize(file.size)}`
+								: requireDocuments
+									? 'Required'
+									: 'No image selected'}
+						</Attachment.Description>
+					</div>
+					{#if file}
+						<Attachment.Actions class="gap-1">
+							<Attachment.Action
+								aria-label={`View ${label.toLowerCase()} image`}
+								title="View image"
+								disabled={disabled}
+								onclick={() => showPreview(side)}
+							>
+								<EyeIcon />
+							</Attachment.Action>
+							<Attachment.Action
+								aria-label={`Replace ${label.toLowerCase()} image`}
+								title="Replace image"
+								disabled={disabled}
+								onclick={() => input?.click()}
+							>
+								<RefreshCwIcon />
+							</Attachment.Action>
+							<Attachment.Action
+								aria-label={`Delete ${label.toLowerCase()} image`}
+								title="Delete image"
+								disabled={disabled}
+								onclick={() => removeDocument(side)}
+							>
+								<Trash2Icon />
+							</Attachment.Action>
+						</Attachment.Actions>
+					{/if}
+				</div>
+			</Attachment.Content>
+		</Attachment.Root>
+		{#if message}
+			<p id={errorId} class="mt-2 text-xs text-destructive">{message}</p>
+		{/if}
+	</div>
 {/snippet}
 
 <div class="space-y-6" role="group" aria-label={panelLabel}>
@@ -441,6 +611,8 @@
 					autocomplete="off"
 					inputmode={idSpec?.inputMode ?? 'text'}
 					disabled={disabled || !idSpec}
+					required={requireIdValue}
+					aria-required={requireIdValue ? 'true' : undefined}
 					aria-invalid={idValueErrorMessage ? 'true' : undefined}
 					aria-describedby={idValueErrorMessage
 						? `passenger-${index}-id-value-error`
@@ -459,5 +631,58 @@
 				errors={idValueErrorMessage ? [{ message: idValueErrorMessage }] : []}
 			/>
 		</Field.Field>
+
+		<Field.Field class="sm:col-span-2">
+			<div class="flex items-center gap-1">
+				<Field.Label>ID images</Field.Label>
+				{@render infoHint(
+					'ID images',
+					requireDocuments
+						? 'Required. Attach a clear JPEG or PNG between 30 KB and 2 MB for each side.'
+						: 'Optional. JPEG or PNG between 30 KB and 2 MB per image.'
+				)}
+			</div>
+			<div class="grid gap-3 sm:grid-cols-2">
+				{@render documentField('front', 'Front')}
+				{@render documentField('back', 'Back')}
+			</div>
+		</Field.Field>
+		<input
+			id="passenger-{index}-documents-front"
+			bind:this={frontInput}
+			class="sr-only"
+			type="file"
+			accept="image/jpeg,image/png"
+			tabindex="-1"
+			aria-hidden="true"
+			onchange={(event) => chooseDocument(event, 'front')}
+		/>
+		<input
+			id="passenger-{index}-documents-back"
+			bind:this={backInput}
+			class="sr-only"
+			type="file"
+			accept="image/jpeg,image/png"
+			tabindex="-1"
+			aria-hidden="true"
+			onchange={(event) => chooseDocument(event, 'back')}
+		/>
+
+		<Dialog.Root bind:open={previewOpen}>
+			<Dialog.Content class="sm:max-w-2xl">
+				<Dialog.Header>
+					<Dialog.Title>
+						{previewLabel} image · {row.name.trim() || `PAX ${index + 1}`}
+					</Dialog.Title>
+				</Dialog.Header>
+				{#if previewUrl}
+					<img
+						src={previewUrl}
+						alt={`${previewLabel} identity image`}
+						class="max-h-[70vh] w-full rounded-lg border object-contain"
+					/>
+				{/if}
+			</Dialog.Content>
+		</Dialog.Root>
 	</div>
 </div>

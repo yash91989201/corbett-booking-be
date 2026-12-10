@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/yash91989201/corbett-booking-be/internal/model"
+	"github.com/yash91989201/corbett-booking-be/internal/service"
 )
 
 type documentDetailResult struct {
@@ -29,15 +29,32 @@ type documentDetailResult struct {
 	} `json:"booking"`
 }
 
-func testPNG(t *testing.T, fill byte) []byte {
+func pngBytes(t *testing.T, fill byte) []byte {
 	t.Helper()
-	value := image.NewRGBA(image.Rect(0, 0, 12, 12))
-	value.Set(0, 0, color.RGBA{R: fill, G: fill, B: fill, A: 255})
+	const side = 64
+	value := image.NewRGBA(image.Rect(0, 0, side, side))
+	for y := 0; y < side; y++ {
+		for x := 0; x < side; x++ {
+			value.SetRGBA(x, y, color.RGBA{R: fill, G: byte(x * 4), B: byte(y * 4), A: 255})
+		}
+	}
 	var buffer bytes.Buffer
 	if err := png.Encode(&buffer, value); err != nil {
 		t.Fatal(err)
 	}
 	return buffer.Bytes()
+}
+
+func smallPNG(t *testing.T, fill byte) []byte {
+	return pngBytes(t, fill)
+}
+
+func testPNG(t *testing.T, fill byte) []byte {
+	data := pngBytes(t, fill)
+	for len(data) < service.MinDocumentBytes {
+		data = append(data, 0)
+	}
+	return data
 }
 
 func passportBookingBody(agentID string) string {
@@ -137,7 +154,7 @@ func TestBookingDocumentHTTP(t *testing.T) {
 	}
 }
 
-func TestBookingDocumentHTTPRejectsAadhaarAndOversizedImages(t *testing.T) {
+func TestBookingDocumentHTTPAadhaarAndOversizedImages(t *testing.T) {
 	e := newAPIEnvironment(t)
 	admin := seedStaff(t, e, "doc-aadhaar-admin", "doc-aadhaar-admin@example.com", model.RoleAdmin, testPassword, nil)
 	agent := seedStaff(t, e, "doc-aadhaar-agent", "doc-aadhaar-agent@example.com", model.RoleAgent, testPassword, nil)
@@ -145,24 +162,18 @@ func TestBookingDocumentHTTPRejectsAadhaarAndOversizedImages(t *testing.T) {
 	booking := createBooking(t, e, ac, agent.ID)
 	path := documentPath(booking.Booking.ID, booking.Booking.Passengers[0].ID, "BACK")
 
-	rejected := putDocument(t, e, ac, path, "image/png", testPNG(t, 7))
-	var body struct {
-		Error struct {
-			Code   string            `json:"code"`
-			Fields map[string]string `json:"fields"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(rejected.Body.Bytes(), &body); err != nil || rejected.Code != http.StatusUnprocessableEntity ||
-		body.Error.Code != "validation_failed" || body.Error.Fields["document"] == "" {
-		t.Fatalf("Aadhaar upload: %d %s", rejected.Code, rejected.Body.String())
+	image := testPNG(t, 7)
+	expectStatus(t, putDocument(t, e, ac, path, "image/png", image), http.StatusNoContent)
+	read := e.send(t, apiRequest{method: http.MethodGet, path: path, cookie: ac})
+	expectStatus(t, read, http.StatusOK)
+	if !bytes.Equal(read.Body.Bytes(), image) {
+		t.Fatal("Aadhaar image was not served")
 	}
 
-	passport := e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: passportBookingBody(agent.ID)})
-	expectStatus(t, passport, http.StatusCreated)
-	passportBooking := decodeBody[createdBookingResult](t, passport)
-	path = documentPath(passportBooking.Booking.ID, passportBooking.Booking.Passengers[0].ID, "BACK")
+	undersized := smallPNG(t, 3)
+	expectStatus(t, putDocument(t, e, ac, path, "image/png", undersized), http.StatusUnprocessableEntity)
 
-	oversized := make([]byte, 8<<20+1)
+	oversized := make([]byte, service.MaxDocumentBytes+1)
 	expectError(t, putDocument(t, e, ac, path, "image/png", oversized), http.StatusRequestEntityTooLarge, "body_too_large")
 }
 
@@ -200,7 +211,7 @@ func TestBookingDocumentHTTPKeepsImagesWhenIdentityValueIsResent(t *testing.T) {
 	detail := e.send(t, apiRequest{method: http.MethodGet, path: bookingPath, cookie: ac})
 	expectStatus(t, detail, http.StatusOK)
 	revision := decodeBody[documentDetailResult](t, detail).Booking.Revision
-	roster := fmt.Sprintf(`{"expected_revision":%d,"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"id":%q,"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"1234"}]}`, revision, booking.Booking.Passengers[0].ID)
+	roster := fmt.Sprintf(`{"expected_revision":%d,"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"id":%q,"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"123412341234"}]}`, revision, booking.Booking.Passengers[0].ID)
 	updated := e.send(t, apiRequest{method: http.MethodPatch, path: bookingPath, cookie: ac, body: roster})
 	expectStatus(t, updated, http.StatusOK)
 	detail = e.send(t, apiRequest{method: http.MethodGet, path: bookingPath, cookie: ac})

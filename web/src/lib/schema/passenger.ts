@@ -59,7 +59,7 @@ export function createPassengerSchemas(context: BookingSchemaContext) {
 			tourist_type: allowedText(TOURIST_TYPES, 'Select a tourist type.'),
 			nationality: requiredText('Select a nationality.'),
 			id_type: allowedText(ID_TYPES, 'Select an ID type.'),
-			id_value: z.string()
+			id_value: context.requireIdValue ? requiredText('Enter the ID value.') : z.string()
 		})
 		.superRefine((value, refinement) => {
 			const year = Number(value.birth_year);
@@ -94,7 +94,8 @@ export function createPassengerSchemas(context: BookingSchemaContext) {
 		pax_category: requiredText('Select a category.'),
 		tourist_type: requiredText('Select a tourist type.'),
 		nationality: requiredText('Select a nationality.'),
-		id_type: requiredText('Select an ID type.')
+		id_type: requiredText('Select an ID type.'),
+		id_value: context.requireIdValue ? requiredText('Enter the ID value.') : z.string()
 	});
 
 	const passengersArray = z
@@ -120,5 +121,23 @@ export function idValueFieldError(
 			validateIdValue(idType, nationality, value, refinement, []);
 		})
 		.safeParse(value);
+	return result.success ? undefined : result.error.issues[0]?.message;
+}
+
+// A create-time passenger image must be a bounded JPEG or PNG.
+export function documentFileError(file: File): string | undefined {
+	const result = z
+		.instanceof(File)
+		.superRefine((value, refinement) => {
+			if (value.type !== 'image/jpeg' && value.type !== 'image/png') {
+				refinement.addIssue({ code: 'custom', message: 'Choose a JPEG or PNG image.' });
+			} else if (value.size < 30 * 1024 || value.size > 2 * 1024 * 1024) {
+				refinement.addIssue({
+					code: 'custom',
+					message: 'Image must be between 30 KB and 2 MB.'
+				});
+			}
+		})
+		.safeParse(file);
 	return result.success ? undefined : result.error.issues[0]?.message;
 }

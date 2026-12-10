@@ -92,12 +92,14 @@
 			return;
 		}
 		error = '';
-		if (file.size > 8 * 1024 * 1024) {
-			notifyError('Image too large', 'Choose a JPEG or PNG image up to 8 MiB.');
+		if (file.size < 30 * 1024 || file.size > 2 * 1024 * 1024) {
+			error = 'Image must be between 30 KB and 2 MB.';
+			notifyError('Invalid image size', error);
 			return;
 		}
 		if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
-			notifyError('Unsupported image', 'Choose a JPEG or PNG image.');
+			error = 'Choose a JPEG or PNG image.';
+			notifyError('Unsupported image', error);
 			return;
 		}
 		releaseUpload();
@@ -123,7 +125,9 @@
 			await onchange?.();
 		} catch (cause) {
 			error =
-				cause instanceof ApiError ? cause.message : 'The document could not be saved.';
+				cause instanceof ApiError
+					? (cause.fields.document ?? cause.message)
+					: 'The document could not be saved.';
 		} finally {
 			saving = false;
 		}
@@ -236,7 +240,7 @@
 		<Dialog.Header>
 			<Dialog.Title>{attached[uploadSide] ? 'Replace' : 'Attach'} {sideLabels[uploadSide]} document</Dialog.Title>
 			<Dialog.Description>
-				JPEG or PNG, up to 8 MiB. A failed upload leaves the current image in place.
+				JPEG or PNG, between 30 KB and 2 MB. A failed upload leaves the current image in place.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if uploadUrl}

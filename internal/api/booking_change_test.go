@@ -161,7 +161,7 @@ func TestBookingChangeHTTP(t *testing.T) {
 		detail := getChangeDetail(t, e, ac, booking.Booking.ID)
 		before := time.Now()
 		renamed := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac,
-			body: changeRosterPatch(t, detail, "1234", func(p map[string]any) { p["name"] = "Renamed Person" })})
+			body: changeRosterPatch(t, detail, "123412341234", func(p map[string]any) { p["name"] = "Renamed Person" })})
 		expectStatus(t, renamed, http.StatusOK)
 
 		page := decodeChangePage(t, getChangeHistory(t, e, ac, booking.Booking.ID, ""))
@@ -221,7 +221,7 @@ func TestBookingChangeHTTP(t *testing.T) {
 
 		detail := getChangeDetail(t, e, ac, booking.Booking.ID)
 		noop := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac,
-			body: changeRosterPatch(t, detail, "1234", nil)})
+			body: changeRosterPatch(t, detail, "123412341234", nil)})
 		expectStatus(t, noop, http.StatusOK)
 
 		after := getChangeDetail(t, e, ac, booking.Booking.ID)
@@ -245,7 +245,7 @@ func TestBookingChangeHTTP(t *testing.T) {
 
 		detail := getChangeDetail(t, e, ac, booking.Booking.ID)
 		renamed := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac,
-			body: changeRosterPatch(t, detail, "1234", func(p map[string]any) { p["name"] = "Redacted Name" })})
+			body: changeRosterPatch(t, detail, "123412341234", func(p map[string]any) { p["name"] = "Redacted Name" })})
 		expectStatus(t, renamed, http.StatusOK)
 
 		var nameRow string
@@ -273,7 +273,7 @@ func TestBookingChangeHTTP(t *testing.T) {
 		expectStatus(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: string(settingsRaw)}), http.StatusOK)
 
 		identity := e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac,
-			body: changeRosterPatch(t, getChangeDetail(t, e, ac, booking.Booking.ID), "5678", nil)})
+			body: changeRosterPatch(t, getChangeDetail(t, e, ac, booking.Booking.ID), "567856785678", nil)})
 		expectStatus(t, identity, http.StatusOK)
 
 		expectStatus(t, e.send(t, apiRequest{method: http.MethodPut, path: path + "/feedback", cookie: gc, body: `{"agent_feedback":"secret feedback"}`}), http.StatusNoContent)

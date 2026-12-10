@@ -1,9 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
 	"net/http"
+	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yash91989201/corbett-booking-be/internal/ctxkeys"
@@ -160,12 +168,162 @@ func (h *BookingHandler) Identity(w http.ResponseWriter, r *http.Request) {
 	}
 	JSON(w, 200, v)
 }
+
+// maxCreateDocuments is the six-passenger, two-side image maximum.
+const maxCreateDocuments = 6 * 2
+
+// maxCreateMultipartBytes bounds one multipart create: every image, the JSON
+// configuration part, and MIME framing.
+const maxCreateMultipartBytes = int64(maxCreateDocuments*service.MaxDocumentBytes) + MaxBodyBytes + (1 << 20)
+
+var createDocumentPart = regexp.MustCompile(`^passengers\[([1-6])\]\.documents\.(front|back)$`)
+
 func (h *BookingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	var v bookingWrite
-	if !Decode(w, r, &v) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		Error(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request body as application/json or multipart/form-data.")
 		return
 	}
+	switch mediaType {
+	case "application/json":
+		var v bookingWrite
+		if !Decode(w, r, &v) {
+			return
+		}
+		h.create(w, r, v, nil)
+	case "multipart/form-data":
+		h.createMultipart(w, r)
+	default:
+		Error(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request body as application/json or multipart/form-data.")
+	}
+}
+
+// createMultipart reads one JSON configuration part and spools at most
+// twelve bounded image parts before validating the configuration.
+func (h *BookingHandler) createMultipart(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCreateMultipartBytes)
+	reader, err := r.MultipartReader()
+	if err != nil {
+		Error(w, http.StatusBadRequest, "invalid_body", "The multipart body could not be read.")
+		return
+	}
+	var config []byte
+	var uploads []service.DocumentUpload
+	var tempFiles []string
+	defer func() {
+		for _, path := range tempFiles {
+			_ = os.Remove(path)
+		}
+	}()
+	seen := make(map[string]bool, maxCreateDocuments)
+	for {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			if multipartTooLarge(err) {
+				Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+				return
+			}
+			Error(w, http.StatusBadRequest, "invalid_body", "The multipart body could not be read.")
+			return
+		}
+		name := part.FormName()
+		if name == "booking" {
+			if config != nil {
+				Error(w, http.StatusBadRequest, "invalid_body", "Send one booking configuration part.")
+				return
+			}
+			config, err = io.ReadAll(io.LimitReader(part, MaxBodyBytes+1))
+			if err != nil {
+				Error(w, http.StatusBadRequest, "invalid_body", "The multipart body could not be read.")
+				return
+			}
+			if len(config) > MaxBodyBytes {
+				Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+				return
+			}
+			continue
+		}
+		match := createDocumentPart.FindStringSubmatch(name)
+		if match == nil {
+			Error(w, http.StatusBadRequest, "invalid_body", "The multipart body contains an unknown part.")
+			return
+		}
+		position, _ := strconv.Atoi(match[1])
+		side := model.DocumentSideFront
+		if match[2] == "back" {
+			side = model.DocumentSideBack
+		}
+		if seen[name] {
+			ValidationError(w, map[string]string{documentField(position, side): "each document side may be uploaded once"})
+			return
+		}
+		seen[name] = true
+		mediaType, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
+		if err != nil || (mediaType != "image/jpeg" && mediaType != "image/png") {
+			ValidationError(w, map[string]string{documentField(position, side): "Choose a JPEG or PNG image."})
+			return
+		}
+		file, err := os.CreateTemp("", "booking-document-*")
+		if err != nil {
+			ServiceError(w, err)
+			return
+		}
+		tempFiles = append(tempFiles, file.Name())
+		written, copyErr := io.Copy(file, io.LimitReader(part, service.MaxDocumentBytes+1))
+		closeErr := file.Close()
+		if copyErr != nil || closeErr != nil {
+			if multipartTooLarge(copyErr) {
+				Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "The request body is too large.")
+				return
+			}
+			Error(w, http.StatusBadRequest, "invalid_body", "The multipart body could not be read.")
+			return
+		}
+		if written > service.MaxDocumentBytes {
+			Error(w, http.StatusRequestEntityTooLarge, "body_too_large", "Each image must be between 30 KB and 2 MB.")
+			return
+		}
+		path := file.Name()
+		uploads = append(uploads, service.DocumentUpload{
+			Position: position, Side: side, MediaType: mediaType,
+			Open: func() (io.ReadCloser, error) { return os.Open(path) },
+		})
+	}
+	if config == nil {
+		Error(w, http.StatusBadRequest, "invalid_body", "Send one booking configuration part.")
+		return
+	}
+	var v bookingWrite
+	decoder := json.NewDecoder(bytes.NewReader(config))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&v); err != nil {
+		Error(w, http.StatusBadRequest, "invalid_body", decodeMessage(err))
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		Error(w, http.StatusBadRequest, "invalid_body", "The request body must contain a single JSON object.")
+		return
+	}
+	h.create(w, r, v, uploads)
+}
+
+func multipartTooLarge(err error) bool {
+	var tooLarge *http.MaxBytesError
+	return errors.As(err, &tooLarge)
+}
+
+// documentField maps a 1-based part position to the 0-based roster field key
+// every other passenger validation error uses.
+func documentField(position int, side model.DocumentSide) string {
+	return fmt.Sprintf("passengers[%d].documents.%s", position-1, strings.ToLower(string(side)))
+}
+
+// create validates one booking write and commits it with its optional images.
+func (h *BookingHandler) create(w http.ResponseWriter, r *http.Request, v bookingWrite, uploads []service.DocumentUpload) {
 	if v.ExpectedRevision != nil {
 		Error(w, 400, "invalid_body", "The request body is not valid JSON for this endpoint.")
 		return
@@ -180,7 +338,7 @@ func (h *BookingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bookingType, _ := v.bookingType()
-	d, e := h.bookings.Create(ctxkeys.User(r.Context()), service.CreateBookingInput{Name: *v.Name, AgentID: *v.AgentID, BookingType: bookingType, ScheduledAt: *v.ScheduledAt, Settings: *v.Settings, Details: *v.Details, PaxCount: *v.PaxCount, Passengers: p})
+	d, e := h.bookings.CreateWithDocuments(ctxkeys.User(r.Context()), service.CreateBookingInput{Name: *v.Name, AgentID: *v.AgentID, BookingType: bookingType, ScheduledAt: *v.ScheduledAt, Settings: *v.Settings, Details: *v.Details, PaxCount: *v.PaxCount, Passengers: p}, uploads)
 	if e != nil {
 		ServiceError(w, e)
 		return

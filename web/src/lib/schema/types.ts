@@ -3,6 +3,7 @@ export interface BookingSchemaContext {
 	today: string;
 	maxStayDate: string;
 	requireBookingType: boolean;
+	requireIdValue: boolean;
 }
 
 export interface PassengerFormValue {

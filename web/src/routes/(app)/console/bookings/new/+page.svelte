@@ -3,6 +3,7 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { api } from '#lib/api.js';
 	import { BookingEditor } from '#lib/components/bookings/booking-editor/index.js';
+	import type { PassengerDocumentUpload } from '#lib/components/bookings/booking-editor/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { clearBookingDraft } from '#lib/booking-draft.js';
@@ -39,8 +40,17 @@
 		enabled: accountId !== ''
 	}));
 
-	async function save(body: BookingWrite): Promise<void> {
-		const answer = await api.post<BookingResponse>('/api/v1/bookings', { body });
+	async function save(body: BookingWrite, documents: PassengerDocumentUpload[]): Promise<void> {
+		const form = new FormData();
+		form.set('booking', new Blob([JSON.stringify(body)], { type: 'application/json' }));
+		for (const document of documents) {
+			form.set(
+				`passengers[${document.position}].documents.${document.side}`,
+				document.file,
+				document.file.name
+			);
+		}
+		const answer = await api.post<BookingResponse>('/api/v1/bookings', { form });
 		clearBookingDraft(draftKey);
 		// The booking is already created; a stale list refetch stays a
 		// query-level error and never fails the write.

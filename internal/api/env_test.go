@@ -34,6 +34,7 @@ type apiEnvironment struct {
 	auth      *service.AuthService
 	users     *service.UserService
 	accounts  *service.AccountService
+	bookings  *service.BookingService
 	routes    []api.Route
 	handler   http.Handler
 	documents *testutil.MemoryStorage
@@ -63,6 +64,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		auth:      auth,
 		users:     users,
 		accounts:  accountService,
+		bookings:  bookings,
 		documents: documents,
 	}
 

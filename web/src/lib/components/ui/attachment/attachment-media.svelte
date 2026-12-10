@@ -8,6 +8,7 @@
 				icon: "",
 				image:
 					"opacity-60 group-data-[state=idle]/attachment:opacity-100 group-data-[state=done]/attachment:opacity-100 *:[img]:aspect-square *:[img]:w-full *:[img]:object-cover",
+				id: "w-full aspect-[1.6/1] rounded-xl *:[img]:h-full *:[img]:w-full *:[img]:object-contain",
 			},
 		},
 		defaultVariants: {

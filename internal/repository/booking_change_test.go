@@ -29,7 +29,7 @@ func TestBookingChangePruneRemovesOnlyExpiredHistory(t *testing.T) {
 		`INSERT INTO booking_passengers (id, booking_id, position, name, gender, age, pax_category, tourist_type, nationality, id_type)
 			VALUES ('retain-passenger', 'retain-booking', 1, 'Person', 'MALE', 30, 'indian', 'INDIA_SAARC_OCI', 'India', 'AADHAAR')`,
 		`INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)
-			VALUES ('retain-doc', 'retain-passenger', 'FRONT', 'image/png', 64, 'ATTACHED')`,
+			VALUES ('retain-doc', 'retain-passenger', 'FRONT', 'image/png', 40960, 'ATTACHED')`,
 		`INSERT INTO booking_change_events (booking_id, actor_id, actor_role, occurred_at, changes)
 			VALUES ('retain-booking', 'old-admin', 'admin', now() - interval '181 days', '[{"field":"name","operation":"update"}]')`,
 		`INSERT INTO booking_change_events (booking_id, actor_id, actor_role, occurred_at, changes)

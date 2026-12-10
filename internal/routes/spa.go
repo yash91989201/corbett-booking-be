@@ -52,7 +52,7 @@ func spaPolicy(index []byte) string {
 	for _, hash := range inlineScriptHashes(index) {
 		scriptSources = append(scriptSources, "'sha256-"+hash+"'")
 	}
-	imageSources := "img-src 'self' data: https:"
+	imageSources := "img-src 'self' data: blob: https:"
 	return strings.Join([]string{
 		"default-src 'self'",
 		strings.Join(scriptSources, " "),

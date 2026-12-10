@@ -70,7 +70,7 @@ func newBooking(id string, agentID *string, adminID string, scheduledAt time.Tim
 func mustCreateBooking(t *testing.T, repo repository.BookingRepository, id string, agentID *string, adminID string, scheduledAt time.Time) {
 	t.Helper()
 	booking, details, passengers := newBooking(id, agentID, adminID, scheduledAt)
-	if err := repo.Create(booking, details, passengers); err != nil {
+	if err := repo.Create(booking, details, passengers, nil); err != nil {
 		t.Fatalf("Create(%s) error = %v", id, err)
 	}
 }
@@ -450,7 +450,7 @@ func TestBookingRepositoryWhatsAppFallbackAndOverrides(t *testing.T) {
 	}).User
 	repo := repository.NewBookingRepository(database)
 	booking, details, passengers := newBooking("whatsapp-booking", &agent.ID, admin.ID, time.Date(2026, 12, 10, 4, 30, 0, 0, time.UTC))
-	if err := repo.Create(booking, details, passengers); err != nil {
+	if err := repo.Create(booking, details, passengers, nil); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	if booking.AgentWhatsAppNumber == nil || *booking.AgentWhatsAppNumber != agentNumber {
@@ -503,7 +503,7 @@ func TestBookingRepositoryLegacyBookingTypeIsNull(t *testing.T) {
 	repo := repository.NewBookingRepository(database)
 	booking, details, passengers := newBooking("legacy-type-booking", &agent.ID, admin.ID, time.Now().UTC())
 	booking.BookingType = nil
-	if err := repo.Create(booking, details, passengers); err != nil {
+	if err := repo.Create(booking, details, passengers, nil); err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
 	got, _, _, err := repo.Detail("legacy-type-booking")

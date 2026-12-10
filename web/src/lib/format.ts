@@ -57,3 +57,10 @@ export function indiaDateTimeInput(value: string): string {
 export function toIndiaTimestamp(value: string): string {
 	return value ? `${value}:00+05:30` : '';
 }
+
+// formatFileSize answers a short file size for attachment previews.
+export function formatFileSize(bytes: number): string {
+	return bytes < 1024 * 1024
+		? `${Math.max(1, Math.round(bytes / 1024))} KB`
+		: `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

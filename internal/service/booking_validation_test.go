@@ -13,7 +13,7 @@ func strPtr(v string) *string     { return &v }
 func floatPtr(v float64) *float64 { return &v }
 
 func validPassenger() PassengerInput {
-	return PassengerInput{Name: "Asha", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "AADHAAR", IDValue: "1234"}
+	return PassengerInput{Name: "Asha", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "AADHAAR", IDValue: "123412341234"}
 }
 
 func validCountsFor(p []PassengerInput) PaxCountsInput {
@@ -162,18 +162,21 @@ func TestValidateRosterNationalityIDRules(t *testing.T) {
 
 func TestValidateRosterAadhaar(t *testing.T) {
 	p := []PassengerInput{validPassenger()}
-	p[0].IDValue = "123456789012"
-	if _, errs := ValidateRoster(p, validCountsFor(p)); errs["passengers[0].id_value"] == "" {
-		t.Fatalf("12-digit aadhaar must fail: %v", errs)
-	}
 	p[0].IDValue = "1234"
+	if _, errs := ValidateRoster(p, validCountsFor(p)); errs["passengers[0].id_value"] == "" {
+		t.Fatalf("4-digit aadhaar must fail: %v", errs)
+	}
+	p[0].IDValue = "12345678901a"
+	if _, errs := ValidateRoster(p, validCountsFor(p)); errs["passengers[0].id_value"] == "" {
+		t.Fatalf("non-digit aadhaar must fail: %v", errs)
+	}
+	p[0].IDValue = "123412341234"
 	if _, errs := ValidateRoster(p, validCountsFor(p)); len(errs) != 0 {
-		t.Fatalf("4-digit aadhaar must pass: %v", errs)
+		t.Fatalf("12-digit aadhaar must pass: %v", errs)
 	}
 	if _, errs := ValidateRoster(p, validCountsFor(p)); true {
-		for k, v := range errs {
-			_ = k
-			if strings.Contains(v, "1234") || strings.Contains(v, "789012") {
+		for _, v := range errs {
+			if strings.Contains(v, "1234") || strings.Contains(v, "123412341234") {
 				t.Fatalf("identity value leaked in error")
 			}
 		}

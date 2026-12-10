@@ -53,7 +53,7 @@ func seedChangeBooking(t *testing.T, cipher *identitycrypto.Cipher, f *bookingFi
 		TouristType: model.TouristType("INDIA_SAARC_OCI"), Nationality: "India",
 		IDType: model.IDType("PASSPORT"), IDValueEncrypted: &enc, IDValueKeyID: &key,
 	}}
-	if err := f.Create(b, d, p); err != nil {
+	if err := f.Create(b, d, p, nil); err != nil {
 		t.Fatal(err)
 	}
 	return b

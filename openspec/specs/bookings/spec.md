@@ -85,14 +85,22 @@ The system SHALL require a valid catalog room belonging to the selected stay, 1â
 
 ### Requirement: Passenger identity follows nationality rules
 
-Each passenger SHALL have a name, gender, age, tourist type, nationality from the supplied list, and allowed identity type. India SHALL allow Aadhaar, passport, or PAN card. Other nationalities SHALL require passport. Passport and PAN values SHALL be encrypted at rest. The first release SHALL accept only an optional masked last-four Aadhaar reference.
+Each passenger SHALL have a name, gender, age, tourist type, nationality from the supplied list, and allowed identity type. India SHALL allow Aadhaar, passport, or PAN card; other nationalities SHALL require passport. Booking creation SHALL require an identity value. Aadhaar SHALL be the full 12-digit value. Identity values SHALL be encrypted at rest and returned in full to authorized readers.
 
 #### Scenario: Passport or PAN identity is recorded
-- **WHEN** an admin supplies a valid passport or PAN value for an eligible passenger
+- **WHEN** an admin supplies a full passport or PAN value for an eligible passenger
 - **THEN** the authorized identity response can return the value and ordinary booking responses, logs and errors omit it
 
+#### Scenario: A protected read returns the full identity value
+- **WHEN** an authorized caller reads the identity of a passenger with a stored Aadhaar, passport, or PAN value
+- **THEN** the response returns the full decrypted value and the document images remain readable through the authorized document endpoint
+
+#### Scenario: An identity value is omitted on creation
+- **WHEN** an admin creates a booking without an identity value for a passenger
+- **THEN** the system rejects the booking and reports the missing passenger identity
+
 #### Scenario: Unsupported identity input is rejected
-- **WHEN** an admin supplies a nationality absent from the list, a non-passport identity type for a non-Indian passenger, or a full Aadhaar number
+- **WHEN** an admin supplies a nationality absent from the list, a non-passport identity type for a non-Indian passenger, or an Aadhaar value that is not 12 digits
 - **THEN** the system rejects that input and does not persist the unsupported data
 
 ### Requirement: Booking settings are validated and declarative

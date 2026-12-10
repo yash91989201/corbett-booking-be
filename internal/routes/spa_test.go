@@ -176,7 +176,7 @@ func TestSPAPolicyHashesInlineScripts(t *testing.T) {
 	t.Parallel()
 	recorder := serveSPA(NewSPA(testBuild()), http.MethodGet, "/app")
 
-	want := "default-src 'self'; script-src 'self' " + testScriptHash(testInlineScript) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	want := "default-src 'self'; script-src 'self' " + testScriptHash(testInlineScript) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	expectHeader(t, recorder, "Content-Security-Policy", want)
 	file := serveSPA(NewSPA(testBuild()), http.MethodGet, "/_app/immutable/entry/start.abc.js")
 	expectHeader(t, file, "Content-Security-Policy", want)

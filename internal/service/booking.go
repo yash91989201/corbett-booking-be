@@ -118,9 +118,48 @@ func (s *BookingService) Options(u *model.User) ([]string, error) {
 	return append([]string(nil), model.Nationalities...), nil
 }
 func (s *BookingService) Create(u *model.User, in CreateBookingInput) (*BookingDetail, error) {
+	return s.CreateWithDocuments(u, in, nil)
+}
+
+// CreateWithDocuments commits the booking, its roster, and any validated
+// create-time images together. A filesystem or database failure leaves only
+// staging rows that cleanup can retry.
+func (s *BookingService) CreateWithDocuments(u *model.User, in CreateBookingInput, uploads []DocumentUpload) (*BookingDetail, error) {
 	if err := bookingRole(u, true); err != nil {
 		return nil, err
 	}
+	b, details, passengers, err := s.prepareCreate(u, in)
+	if err != nil {
+		return nil, err
+	}
+	documents, err := s.stageDocumentUploads(passengers, uploads)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.bookings.Create(b, details, passengers, documents); err != nil {
+		for _, document := range documents {
+			s.discardDocument(document)
+		}
+		return nil, err
+	}
+	for _, document := range documents {
+		for i := range passengers {
+			if document.PassengerID == nil || passengers[i].ID != *document.PassengerID {
+				continue
+			}
+			if document.Side == model.DocumentSideFront {
+				passengers[i].Documents.Front = true
+			} else {
+				passengers[i].Documents.Back = true
+			}
+		}
+	}
+	return s.detailResult(b, details, passengers)
+}
+
+// prepareCreate validates one create request and allocates the new passenger
+// IDs that create-time document positions resolve to.
+func (s *BookingService) prepareCreate(u *model.User, in CreateBookingInput) (*model.Booking, *model.BookingDetails, []model.BookingPassenger, error) {
 	name, e := ValidateBookingName(in.Name)
 	bookingType, e2 := ValidateBookingType(in.BookingType)
 	e = MergeBookingFieldErrors(e, e2)
@@ -132,25 +171,27 @@ func (s *BookingService) Create(u *model.User, in CreateBookingInput) (*BookingD
 	e = MergeBookingFieldErrors(e, e2)
 	_, e2 = ValidateRoster(in.Passengers, in.PaxCount)
 	e = MergeBookingFieldErrors(e, e2)
+	for i, passenger := range in.Passengers {
+		if strings.TrimSpace(passenger.IDValue) == "" {
+			e = MergeBookingFieldErrors(e, BookingFieldErrors{fmt.Sprintf("passengers[%d].id_value", i): "id_value is required"})
+		}
+	}
 	if strings.TrimSpace(in.AgentID) == "" {
 		e = MergeBookingFieldErrors(e, BookingFieldErrors{"agent_id": "agent_id is required"})
 	}
 	if len(e) > 0 {
-		return nil, e
+		return nil, nil, nil, e
 	}
 	id := uuid.NewString()
 	passengers, err := s.roster(id, in.Passengers, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	now := time.Now().UTC()
 	agent := in.AgentID
 	b := &model.Booking{ID: id, Name: name, AgentID: &agent, BookingType: &bookingType, CreatedByAdminID: u.ID, Status: model.BookingStatusCreated, ScheduledAt: at, Settings: settings, ConfigRevision: 1, CreatedAt: now, UpdatedAt: now}
 	details.BookingID = id
-	if err = s.bookings.Create(b, &details, passengers); err != nil {
-		return nil, err
-	}
-	return s.detailResult(b, &details, passengers)
+	return b, &details, passengers, nil
 }
 func (s *BookingService) List(u *model.User, cursor string, limit int) (*BookingPage, error) {
 	if err := bookingRole(u, false); err != nil {
@@ -251,9 +292,6 @@ func (s *BookingService) Identity(u *model.User, id, passengerID string) (*Booki
 		v, err := s.cipher.Decrypt(id, p.ID, string(p.IDType), *p.IDValueEncrypted, *p.IDValueKeyID)
 		if err != nil {
 			return nil, err
-		}
-		if p.IDType == model.IDTypeAadhaar {
-			v = "XXXX-XXXX-" + v
 		}
 		identity.IDValue = &v
 		return identity, nil
