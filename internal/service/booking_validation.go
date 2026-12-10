@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -70,14 +71,15 @@ type StayInput struct {
 }
 
 type SettingsInput struct {
-	WhatsAppNumber      *string  `json:"whatsapp_number,omitempty"`
-	PaymentType         *string  `json:"payment_type,omitempty"`
-	Phase2Accelerator   *float64 `json:"phase_2_accelerator,omitempty"`
-	AutoTriggerStartAt  *string  `json:"auto_trigger_start_at,omitempty"`
-	AutoTriggerEndAt    *string  `json:"auto_trigger_end_at,omitempty"`
-	QRZoom              *float64 `json:"qr_zoom,omitempty"`
-	BookingAlertMinutes *int     `json:"booking_alert_minutes,omitempty"`
-	OTPPath             *string  `json:"otp_path,omitempty"`
+	WhatsAppNumber           *string         `json:"whatsapp_number,omitempty"`
+	PaymentType              *string         `json:"payment_type,omitempty"`
+	Phase2Accelerator        *float64        `json:"phase_2_accelerator,omitempty"`
+	EnsureOpenedMinutes      *int            `json:"ensure_opened_minutes,omitempty"`
+	QRZoom                   *float64        `json:"qr_zoom,omitempty"`
+	BookingAlertMinutes      *int            `json:"booking_alert_minutes,omitempty"`
+	OTPPath                  *string         `json:"otp_path,omitempty"`
+	LegacyAutoTriggerStartAt json.RawMessage `json:"auto_trigger_start_at,omitempty"`
+	LegacyAutoTriggerEndAt   json.RawMessage `json:"auto_trigger_end_at,omitempty"`
 }
 
 func ParseScheduledAt(value string) (time.Time, BookingFieldErrors) {
@@ -233,32 +235,19 @@ func ValidateSettings(input SettingsInput, scheduledAt time.Time) (model.Booking
 			out.BookingAlertMinutes = &v
 		}
 	}
-	var start *time.Time
-	if input.AutoTriggerStartAt != nil {
-		parsed, parseErrs := parseBookingTimestamp(*input.AutoTriggerStartAt, "settings.auto_trigger_start_at")
-		errs = MergeBookingFieldErrors(errs, parseErrs)
-		if len(parseErrs) == 0 {
-			start = &parsed
-			out.AutoTriggerStartAt = &parsed
+	if input.EnsureOpenedMinutes != nil {
+		if *input.EnsureOpenedMinutes < 1 {
+			errs["settings.ensure_opened_minutes"] = "ensure_opened_minutes must be >= 1"
+		} else {
+			v := *input.EnsureOpenedMinutes
+			out.EnsureOpenedMinutes = &v
 		}
 	}
-	var end *time.Time
-	if input.AutoTriggerEndAt != nil {
-		parsed, parseErrs := parseBookingTimestamp(*input.AutoTriggerEndAt, "settings.auto_trigger_end_at")
-		errs = MergeBookingFieldErrors(errs, parseErrs)
-		if len(parseErrs) == 0 {
-			end = &parsed
-			out.AutoTriggerEndAt = &parsed
-		}
+	if input.LegacyAutoTriggerStartAt != nil {
+		errs["settings.auto_trigger_start_at"] = "auto_trigger_start_at is no longer supported"
 	}
-	if end != nil {
-		effective := scheduledAt
-		if start != nil {
-			effective = *start
-		}
-		if !end.After(effective) {
-			errs["settings.auto_trigger_end_at"] = "auto_trigger_end_at must be after the effective start"
-		}
+	if input.LegacyAutoTriggerEndAt != nil {
+		errs["settings.auto_trigger_end_at"] = "auto_trigger_end_at is no longer supported"
 	}
 	if len(errs) > 0 {
 		return model.BookingSettings{}, errs

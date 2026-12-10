@@ -33,15 +33,15 @@ func newTestRunFixture(t *testing.T) *testRunFixture {
 	agent := &model.User{ID: "agent", Role: &agentRole}
 	other := &model.User{ID: "other", Role: &agentRole}
 	agentID := agent.ID
-	start := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
-	end := time.Date(2030, 1, 1, 9, 30, 0, 0, time.UTC)
+	ensureOpened := 15
+	alert := 45
 	payment := string(model.PaymentTypeUPI)
 	bookingType := model.BookingTypeIndian
 	source := &model.Booking{
 		ID: "source", Name: "Source", AgentID: &agentID, CreatedByAdminID: admin.ID,
 		Kind: model.BookingKindReal, Status: model.BookingStatusCreated,
 		BookingType: &bookingType, ScheduledAt: time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC),
-		Settings:       model.BookingSettings{PaymentType: &payment, AutoTriggerStartAt: &start, AutoTriggerEndAt: &end, OTPPath: model.OTPPathFresh},
+		Settings:       model.BookingSettings{PaymentType: &payment, EnsureOpenedMinutes: &ensureOpened, BookingAlertMinutes: &alert, OTPPath: model.OTPPathFresh},
 		ConfigRevision: 1, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
 	details := &model.BookingDetails{
@@ -87,7 +87,7 @@ func (f *testRunFixture) input() CreateTestBookingInput {
 	}
 }
 
-func TestBookingServiceCreateTestCopiesAndShifts(t *testing.T) {
+func TestBookingServiceCreateTestCopiesLeads(t *testing.T) {
 	f := newTestRunFixture(t)
 	detail, err := f.service.CreateTest(f.admin, "source", f.input())
 	if err != nil {
@@ -105,9 +105,9 @@ func TestBookingServiceCreateTestCopiesAndShifts(t *testing.T) {
 	if !test.ScheduledAt.Equal(wantAt) {
 		t.Fatalf("scheduled_at = %s", test.ScheduledAt)
 	}
-	if test.Settings.AutoTriggerStartAt == nil || !test.Settings.AutoTriggerStartAt.Equal(wantAt.Add(-time.Hour)) ||
-		test.Settings.AutoTriggerEndAt == nil || !test.Settings.AutoTriggerEndAt.Equal(wantAt.Add(-30*time.Minute)) {
-		t.Fatalf("trigger settings = %#v", test.Settings)
+	if test.Settings.EnsureOpenedMinutes == nil || *test.Settings.EnsureOpenedMinutes != 15 ||
+		test.Settings.BookingAlertMinutes == nil || *test.Settings.BookingAlertMinutes != 45 {
+		t.Fatalf("copied leads = %#v, want durations unchanged", test.Settings)
 	}
 	if len(detail.Passengers) != 1 || !detail.Passengers[0].Documents.Front {
 		t.Fatalf("response passengers = %#v", detail.Passengers)

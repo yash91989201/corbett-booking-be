@@ -184,6 +184,14 @@ func (s *BookingService) prepareCreate(u *model.User, in CreateBookingInput) (*m
 	e = MergeBookingFieldErrors(e, e2)
 	settings, e2 := ValidateSettings(in.Settings, at)
 	e = MergeBookingFieldErrors(e, e2)
+	if e == nil {
+		e = BookingFieldErrors{}
+	}
+	if in.Settings.EnsureOpenedMinutes == nil {
+		if _, ok := e["settings.ensure_opened_minutes"]; !ok {
+			e["settings.ensure_opened_minutes"] = "ensure_opened_minutes is required"
+		}
+	}
 	details, e2 := ValidateStay(in.Details)
 	e = MergeBookingFieldErrors(e, e2)
 	_, e2 = ValidateRoster(in.Passengers, in.PaxCount)
@@ -449,14 +457,6 @@ func (s *BookingService) Update(u *model.User, id string, in UpdateBookingInput)
 		v, e := ValidateSettings(*in.Settings, at)
 		errs = MergeBookingFieldErrors(errs, e)
 		patch.Settings = &v
-	} else if b.Settings.AutoTriggerEndAt != nil {
-		start := at
-		if b.Settings.AutoTriggerStartAt != nil {
-			start = *b.Settings.AutoTriggerStartAt
-		}
-		if !b.Settings.AutoTriggerEndAt.After(start) {
-			errs["settings.auto_trigger_end_at"] = "auto_trigger_end_at must be after the effective start"
-		}
 	}
 	if in.Details != nil {
 		v, e := ValidateStay(*in.Details)
@@ -580,8 +580,7 @@ func (s *BookingService) updateChanges(bookingID string, current *model.Booking,
 			{"settings.whatsapp_number", !changeStringEqual(next.WhatsAppNumber, previous.WhatsAppNumber)},
 			{"settings.payment_type", !changeStringEqual(next.PaymentType, previous.PaymentType)},
 			{"settings.phase_2_accelerator", !changeFloatEqual(next.Phase2Accelerator, previous.Phase2Accelerator)},
-			{"settings.auto_trigger_start_at", !changeTimeEqual(next.AutoTriggerStartAt, previous.AutoTriggerStartAt)},
-			{"settings.auto_trigger_end_at", !changeTimeEqual(next.AutoTriggerEndAt, previous.AutoTriggerEndAt)},
+			{"settings.ensure_opened_minutes", !changeIntEqual(next.EnsureOpenedMinutes, previous.EnsureOpenedMinutes)},
 			{"settings.qr_zoom", !changeFloatEqual(next.QRZoom, previous.QRZoom)},
 			{"settings.booking_alert_minutes", !changeIntEqual(next.BookingAlertMinutes, previous.BookingAlertMinutes)},
 			{"settings.otp_path", next.OTPPath != previous.OTPPath},
@@ -713,13 +712,6 @@ func changeStringEqual(a, b *string) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
-}
-
-func changeTimeEqual(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.Equal(*b)
 }
 
 func changeFloatEqual(a, b *float64) bool {

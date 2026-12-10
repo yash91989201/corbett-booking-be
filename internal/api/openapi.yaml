@@ -1658,7 +1658,7 @@ components:
     BookingSettings:
       type: object
       additionalProperties: false
-      description: Optional WhatsApp override resolves to the assigned agent's current number when omitted. Trigger start defaults to scheduled_at; end must be after the effective start. Timestamps require an offset and at most millisecond precision; responses are UTC.
+      description: Optional WhatsApp override resolves to the assigned agent's current number when omitted. booking_alert_minutes and ensure_opened_minutes are whole minutes before scheduled_at. Timestamps require an offset and at most millisecond precision; responses are UTC.
       properties:
         whatsapp_number:
           type: string
@@ -1670,12 +1670,10 @@ components:
           type: number
           minimum: 1.1
           maximum: 2.0
-        auto_trigger_start_at:
-          type: string
-          format: date-time
-        auto_trigger_end_at:
-          type: string
-          format: date-time
+        ensure_opened_minutes:
+          type: integer
+          minimum: 1
+          description: Minutes before scheduled_at when the booking site is opened; required for new real bookings.
         qr_zoom:
           type: number
           minimum: 1.1
@@ -1683,11 +1681,12 @@ components:
         booking_alert_minutes:
           type: integer
           minimum: 0
+          description: Minutes before the scheduled instant.
         otp_path:
           type: string
           enum: [fresh, reuse]
           default: fresh
-          description: fresh starts verification during the run. reuse prepares a code about one minute before the effective start. Missing legacy values are fresh.
+          description: fresh starts verification during the run. reuse prepares a code about one minute before the scheduled instant. Missing legacy values are fresh.
     BookingDetailsWrite:
       type: object
       additionalProperties: false

@@ -24,9 +24,10 @@ type CreateTestBookingInput struct {
 const testRunLead = 30 * time.Minute
 
 // CreateTest copies a real CREATED booking into a dry run. The copy keeps the
-// booking configuration and roster, shifts trigger times with the schedule,
-// and owns independent identity values and private images. It starts at least
-// 30 minutes before the source, and its stay ends before the source check-in.
+// booking configuration and roster, applies the timing leads to its own
+// scheduled_at, and owns independent identity values and private images. It
+// starts at least 30 minutes before the source, and its stay ends before the
+// source check-in.
 func (s *BookingService) CreateTest(u *model.User, sourceID string, in CreateTestBookingInput) (*BookingDetail, error) {
 	if err := bookingRole(u, true); err != nil {
 		return nil, err
@@ -81,8 +82,7 @@ func (s *BookingService) CreateTest(u *model.User, sourceID string, in CreateTes
 		return nil, errs
 	}
 
-	shifted := shiftTestSettings(source.Settings, at.Sub(source.ScheduledAt))
-	settings, e := ValidateSettings(testSettingsInput(shifted), at)
+	settings, e := ValidateSettings(testSettingsInput(source.Settings), at)
 	if len(e) > 0 {
 		return nil, e
 	}
@@ -126,26 +126,13 @@ func parseTestDate(field, value string) (time.Time, BookingFieldErrors) {
 	return parsed, nil
 }
 
-// shiftTestSettings moves configured trigger instants with the schedule so
-// the dry run rehearses the same relative timing.
-func shiftTestSettings(settings model.BookingSettings, delta time.Duration) model.BookingSettings {
-	if settings.AutoTriggerStartAt != nil {
-		shifted := settings.AutoTriggerStartAt.Add(delta)
-		settings.AutoTriggerStartAt = &shifted
-	}
-	if settings.AutoTriggerEndAt != nil {
-		shifted := settings.AutoTriggerEndAt.Add(delta)
-		settings.AutoTriggerEndAt = &shifted
-	}
-	return settings
-}
-
 // testSettingsInput converts a copied object back to the write shape so the
-// shifted triggers are revalidated with every other setting.
+// timing leads are revalidated with every other setting.
 func testSettingsInput(settings model.BookingSettings) SettingsInput {
 	in := SettingsInput{
 		Phase2Accelerator: settings.Phase2Accelerator, QRZoom: settings.QRZoom,
 		BookingAlertMinutes: settings.BookingAlertMinutes,
+		EnsureOpenedMinutes: settings.EnsureOpenedMinutes,
 	}
 	if settings.WhatsAppNumber != nil {
 		v := *settings.WhatsAppNumber
@@ -154,14 +141,6 @@ func testSettingsInput(settings model.BookingSettings) SettingsInput {
 	if settings.PaymentType != nil {
 		v := *settings.PaymentType
 		in.PaymentType = &v
-	}
-	if settings.AutoTriggerStartAt != nil {
-		v := settings.AutoTriggerStartAt.Format(time.RFC3339Nano)
-		in.AutoTriggerStartAt = &v
-	}
-	if settings.AutoTriggerEndAt != nil {
-		v := settings.AutoTriggerEndAt.Format(time.RFC3339Nano)
-		in.AutoTriggerEndAt = &v
 	}
 	path := string(settings.OTPPath)
 	in.OTPPath = &path

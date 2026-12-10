@@ -105,6 +105,7 @@ func TestBookingServiceAssignmentAndIdentity(t *testing.T) {
 	// The override is persisted; the service no longer reads staff accounts.
 	number := "+919999999999"
 	input.Settings.WhatsAppNumber = &number
+	input.Settings.EnsureOpenedMinutes = intPtr(15)
 	detail, err := s.Create(admin, input)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +220,8 @@ func TestBookingServiceBookingType(t *testing.T) {
 	one, zero := 1, 0
 	newInput := func(bookingType string) CreateBookingInput {
 		return CreateBookingInput{
-			Name: "Trip", BookingType: bookingType, AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
+			Settings: SettingsInput{EnsureOpenedMinutes: intPtr(15)},
+			Name:     "Trip", BookingType: bookingType, AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
 			Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayID: "stay-1", RoomID: "room-1"},
 			Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "P1234567"}},
 			PaxCount:   PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero},
@@ -317,5 +319,45 @@ func TestBookingServiceBookingType(t *testing.T) {
 	}
 	if legacyDetail.Booking.BookingType != nil || legacy.b.BookingType != nil {
 		t.Fatalf("legacy booking type = %#v / %#v, want nil", legacyDetail.Booking.BookingType, legacy.b.BookingType)
+	}
+}
+
+func TestBookingServiceLegacyUpdateWithoutEnsureOpened(t *testing.T) {
+	adminRole, agentRole := model.RoleAdmin, model.RoleAgent
+	admin := &model.User{ID: "admin", Role: &adminRole}
+	agent := &model.User{ID: "agent", Role: &agentRole}
+	f := &bookingFixture{}
+	s := NewBookingService(f, nil)
+	legacy := &model.Booking{
+		ID: "legacy", Name: "Legacy", AgentID: &agent.ID, CreatedByAdminID: admin.ID,
+		Status: model.BookingStatusCreated, ConfigRevision: 1, ScheduledAt: time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC),
+		Settings: model.BookingSettings{OTPPath: model.OTPPathFresh},
+	}
+	if err := f.Create(legacy, &model.BookingDetails{BookingID: legacy.ID}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(admin, legacy.ID, UpdateBookingInput{ExpectedRevision: 1, Settings: &SettingsInput{BookingAlertMinutes: intPtr(5)}}); err != nil {
+		t.Fatalf("legacy update without ensure_opened_minutes: %v", err)
+	}
+	if f.lastPatch.Settings == nil || f.lastPatch.Settings.EnsureOpenedMinutes != nil {
+		t.Fatalf("patched settings = %#v, want ensure_opened_minutes nil", f.lastPatch.Settings)
+	}
+}
+
+func TestBookingServiceCreateRequiresEnsureOpened(t *testing.T) {
+	adminRole, agentRole := model.RoleAdmin, model.RoleAgent
+	admin := &model.User{ID: "admin", Role: &adminRole}
+	agent := &model.User{ID: "agent", Role: &agentRole}
+	one, zero := 1, 0
+	s := NewBookingService(&bookingFixture{}, nil)
+	_, err := s.Create(admin, CreateBookingInput{
+		Name: "Trip", BookingType: "indian", AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
+		Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayID: "stay-1", RoomID: "room-1"},
+		Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "TEST123"}},
+		PaxCount:   PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero},
+	})
+	var fields BookingFieldErrors
+	if !errors.As(err, &fields) || fields["settings.ensure_opened_minutes"] != "ensure_opened_minutes is required" {
+		t.Fatalf("create without ensure_opened_minutes error = %v, want required field error", err)
 	}
 }

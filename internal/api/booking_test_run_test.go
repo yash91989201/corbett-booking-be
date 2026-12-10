@@ -17,7 +17,7 @@ type testRunResult struct {
 		ScheduledAt    string  `json:"scheduled_at"`
 		ConfigRevision int64   `json:"config_revision"`
 		Settings       struct {
-			AutoTriggerStartAt *string `json:"auto_trigger_start_at"`
+			EnsureOpenedMinutes *int `json:"ensure_opened_minutes"`
 		} `json:"settings"`
 		Passengers []struct {
 			ID        string `json:"id"`
@@ -58,6 +58,9 @@ func TestBookingCreateTestHTTP(t *testing.T) {
 	if test.ID == source.Booking.ID || test.Kind != "TEST" || test.Status != "CREATED" ||
 		test.AgentID == nil || *test.AgentID != other.ID || test.ConfigRevision != 1 {
 		t.Fatalf("created test = %+v", test)
+	}
+	if test.Settings.EnsureOpenedMinutes == nil || *test.Settings.EnsureOpenedMinutes != 15 {
+		t.Fatalf("copied ensure_opened_minutes = %v, want 15", test.Settings.EnsureOpenedMinutes)
 	}
 
 	sourceDetail := e.send(t, apiRequest{method: http.MethodGet, path: "/api/v1/bookings/" + source.Booking.ID, cookie: ac})

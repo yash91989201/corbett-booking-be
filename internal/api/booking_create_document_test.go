@@ -91,7 +91,7 @@ func expectFieldError(t *testing.T, recorder *httptest.ResponseRecorder, status 
 
 // twoPassengerBody is a valid passport roster so images are accepted.
 func twoPassengerBody(agentID string) string {
-	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":2,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"First Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"P1111111"},{"position":2,"name":"Second Person","gender":"FEMALE","age":28,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"P2222222"}]}`, agentID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{"ensure_opened_minutes":15},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":2,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"First Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"P1111111"},{"position":2,"name":"Second Person","gender":"FEMALE","age":28,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"PASSPORT","id_value":"P2222222"}]}`, agentID)
 }
 
 func TestBookingCreateWithPassengerDocuments(t *testing.T) {
@@ -265,7 +265,7 @@ func TestBookingCreateMultipartRejections(t *testing.T) {
 	})
 
 	t.Run("documented config fields only", func(t *testing.T) {
-		body, contentType := multipartBody(t, strings.Replace(passport, `"settings":{}`, `"settings":{"otp":"123456"}`, 1), nil)
+		body, contentType := multipartBody(t, strings.Replace(passport, `"settings":{"ensure_opened_minutes":15}`, `"settings":{"otp":"123456"}`, 1), nil)
 		expectError(t, sendMultipartCreate(t, e, ac, body, contentType), http.StatusBadRequest, "invalid_body")
 	})
 

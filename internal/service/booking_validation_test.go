@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -212,48 +213,36 @@ func TestSettingsBoundaries(t *testing.T) {
 	}
 }
 
-func TestSettingsTriggers(t *testing.T) {
+func TestSettingsEnsureOpenedMinutes(t *testing.T) {
 	sched := time.Date(2026, 12, 10, 4, 30, 0, 0, time.UTC)
-	after := "2026-12-10T06:00:00Z"
-	before := "2026-12-10T04:00:00Z"
-	equal := "2026-12-10T04:30:00Z"
-	if _, errs := ValidateSettings(SettingsInput{AutoTriggerEndAt: &after}, sched); len(errs) != 0 {
-		t.Fatalf("end after scheduled must pass (default start): %v", errs)
+	settings, errs := ValidateSettings(SettingsInput{EnsureOpenedMinutes: intPtr(1)}, sched)
+	if len(errs) != 0 || settings.EnsureOpenedMinutes == nil || *settings.EnsureOpenedMinutes != 1 {
+		t.Fatalf("ensure_opened_minutes 1 = %#v, %v; want pass", settings.EnsureOpenedMinutes, errs)
 	}
-	if _, errs := ValidateSettings(SettingsInput{AutoTriggerEndAt: &equal}, sched); errs["settings.auto_trigger_end_at"] == "" {
-		t.Fatalf("end equal start must fail")
+	if _, errs := ValidateSettings(SettingsInput{EnsureOpenedMinutes: intPtr(0)}, sched); errs["settings.ensure_opened_minutes"] != "ensure_opened_minutes must be >= 1" {
+		t.Fatalf("ensure_opened_minutes 0 errs = %v", errs)
 	}
-	if _, errs := ValidateSettings(SettingsInput{AutoTriggerEndAt: &before}, sched); errs["settings.auto_trigger_end_at"] == "" {
-		t.Fatalf("end before start must fail")
+	if _, errs := ValidateSettings(SettingsInput{EnsureOpenedMinutes: intPtr(-5)}, sched); errs["settings.ensure_opened_minutes"] == "" {
+		t.Fatalf("negative ensure_opened_minutes must fail")
 	}
-	start := "2026-12-10T05:00:00Z"
-	end := "2026-12-10T06:00:00Z"
-	if _, errs := ValidateSettings(SettingsInput{AutoTriggerStartAt: &start, AutoTriggerEndAt: &end}, sched); len(errs) != 0 {
-		t.Fatalf("explicit after must pass: %v", errs)
+	if _, errs := ValidateSettings(SettingsInput{}, sched); len(errs) != 0 {
+		t.Fatalf("omitted ensure_opened_minutes = %v, want pass", errs)
 	}
-	if _, errs := ValidateSettings(SettingsInput{AutoTriggerStartAt: &start, AutoTriggerEndAt: &start}, sched); errs["settings.auto_trigger_end_at"] == "" {
-		t.Fatalf("explicit equal must fail")
-	}
-	for _, tc := range []struct{ field, value string }{
-		{"settings.auto_trigger_start_at", "2026-12-10T05:00:00.123456Z"},
-		{"settings.auto_trigger_end_at", "2026-12-10T06:00:00.1234Z"},
-	} {
-		in := SettingsInput{}
-		if tc.field == "settings.auto_trigger_start_at" {
-			in.AutoTriggerStartAt = &tc.value
-		} else {
-			in.AutoTriggerEndAt = &tc.value
+	for _, raw := range []string{`null`, `"2026-12-10T05:00:00Z"`} {
+		in := SettingsInput{LegacyAutoTriggerStartAt: json.RawMessage(raw)}
+		if _, errs := ValidateSettings(in, sched); errs["settings.auto_trigger_start_at"] != "auto_trigger_start_at is no longer supported" {
+			t.Fatalf("legacy start %s errs = %v", raw, errs)
 		}
-		if _, errs := ValidateSettings(in, sched); errs[tc.field] == "" {
-			t.Fatalf("%s must reject sub-millisecond precision: %v", tc.field, errs)
+		in = SettingsInput{LegacyAutoTriggerEndAt: json.RawMessage(raw)}
+		if _, errs := ValidateSettings(in, sched); errs["settings.auto_trigger_end_at"] != "auto_trigger_end_at is no longer supported" {
+			t.Fatalf("legacy end %s errs = %v", raw, errs)
 		}
 	}
-	msStart, msEnd := "2026-12-10T05:00:00.123Z", "2026-12-10T06:00:00.456Z"
-	settings, errs := ValidateSettings(SettingsInput{AutoTriggerStartAt: &msStart, AutoTriggerEndAt: &msEnd}, sched)
-	if len(errs) != 0 || settings.AutoTriggerStartAt == nil || settings.AutoTriggerEndAt == nil ||
-		*settings.AutoTriggerStartAt != time.Date(2026, 12, 10, 5, 0, 0, 123000000, time.UTC) ||
-		*settings.AutoTriggerEndAt != time.Date(2026, 12, 10, 6, 0, 0, 456000000, time.UTC) {
-		t.Fatalf("millisecond triggers = %#v, %v", settings, errs)
+	if _, errs := ParseScheduledAt("2026-12-10T10:00:00+05:30"); len(errs) != 0 {
+		t.Fatalf("offset scheduled_at must pass: %v", errs)
+	}
+	if _, errs := ParseScheduledAt("2026-12-10T10:00:00"); errs["scheduled_at"] == "" {
+		t.Fatalf("offset-less scheduled_at must fail")
 	}
 }
 

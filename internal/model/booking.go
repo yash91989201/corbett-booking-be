@@ -194,14 +194,13 @@ func ParseOTPPath(value string) (OTPPath, bool) {
 }
 
 type BookingSettings struct {
-	WhatsAppNumber      *string    `json:"whatsapp_number,omitempty"`
-	PaymentType         *string    `json:"payment_type,omitempty"`
-	Phase2Accelerator   *float64   `json:"phase_2_accelerator,omitempty"`
-	AutoTriggerStartAt  *time.Time `json:"auto_trigger_start_at,omitempty"`
-	AutoTriggerEndAt    *time.Time `json:"auto_trigger_end_at,omitempty"`
-	QRZoom              *float64   `json:"qr_zoom,omitempty"`
-	BookingAlertMinutes *int       `json:"booking_alert_minutes,omitempty"`
-	OTPPath             OTPPath    `json:"otp_path"`
+	WhatsAppNumber      *string  `json:"whatsapp_number,omitempty"`
+	PaymentType         *string  `json:"payment_type,omitempty"`
+	Phase2Accelerator   *float64 `json:"phase_2_accelerator,omitempty"`
+	EnsureOpenedMinutes *int     `json:"ensure_opened_minutes,omitempty"`
+	QRZoom              *float64 `json:"qr_zoom,omitempty"`
+	BookingAlertMinutes *int     `json:"booking_alert_minutes,omitempty"`
+	OTPPath             OTPPath  `json:"otp_path"`
 }
 
 func (s *BookingSettings) Scan(src any) error {

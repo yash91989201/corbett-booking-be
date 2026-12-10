@@ -10,7 +10,7 @@ import (
 )
 
 func bookingBodyFor(agentID, stayID, roomID string) string {
-	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":%q,"room_id":%q},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"123412341234"}]}`, agentID, stayID, roomID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{"ensure_opened_minutes":15},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":%q,"room_id":%q},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"123412341234"}]}`, agentID, stayID, roomID)
 }
 
 func createStay(t *testing.T, e *apiEnvironment, cookie, name string) model.Stay {

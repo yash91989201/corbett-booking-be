@@ -19,13 +19,14 @@ type createdBookingResult struct {
 			ID string `json:"id"`
 		} `json:"passengers"`
 		Settings struct {
-			OTPPath string `json:"otp_path"`
+			OTPPath             string `json:"otp_path"`
+			EnsureOpenedMinutes *int   `json:"ensure_opened_minutes"`
 		} `json:"settings"`
 	} `json:"booking"`
 }
 
 func bookingBody(agentID string) string {
-	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"123412341234"}]}`, agentID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{"ensure_opened_minutes":15},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"123412341234"}]}`, agentID)
 }
 
 func createBooking(t *testing.T, e *apiEnvironment, cookie, agentID string) createdBookingResult {
@@ -121,7 +122,13 @@ func TestBookingHTTP(t *testing.T) {
 	if result.Booking.Settings.OTPPath != string(model.OTPPathFresh) {
 		t.Fatalf("default otp_path = %q, want fresh", result.Booking.Settings.OTPPath)
 	}
-	badPath := strings.Replace(bookingBody(agent.ID), `"settings":{}`, `"settings":{"otp_path":"REUSE"}`, 1)
+	if result.Booking.Settings.EnsureOpenedMinutes == nil || *result.Booking.Settings.EnsureOpenedMinutes != 15 {
+		t.Fatalf("ensure_opened_minutes = %v, want 15", result.Booking.Settings.EnsureOpenedMinutes)
+	}
+	if strings.Contains(created.Body.String(), "auto_trigger") {
+		t.Fatalf("create response contains legacy trigger keys: %s", created.Body.String())
+	}
+	badPath := strings.Replace(bookingBody(agent.ID), `"settings":{"ensure_opened_minutes":15}`, `"settings":{"ensure_opened_minutes":15,"otp_path":"REUSE"}`, 1)
 	expectFieldError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: badPath}), http.StatusUnprocessableEntity, "settings.otp_path")
 	path := "/api/v1/bookings/" + result.Booking.ID
 	expectStatus(t, e.send(t, apiRequest{method: "GET", path: path, cookie: oc}), 404)
@@ -208,7 +215,7 @@ func TestBookingHTTPWritesRequireCSRFAndCookieSession(t *testing.T) {
 	expectError(t, sendRawBookingRequest(t, e, wrongType), http.StatusUnsupportedMediaType, "unsupported_media_type")
 
 	unknownSetting := malformed
-	unknownSetting.body = strings.Replace(bookingBody(admin.ID), `"settings":{}`, `"settings":{"otp":"123456"}`, 1)
+	unknownSetting.body = strings.Replace(bookingBody(admin.ID), `"settings":{"ensure_opened_minutes":15}`, `"settings":{"otp":"123456"}`, 1)
 	expectError(t, sendRawBookingRequest(t, e, unknownSetting), http.StatusBadRequest, "invalid_body")
 }
 
@@ -487,4 +494,29 @@ func TestBookingHTTPRequiresIdentityOnCreate(t *testing.T) {
 	if value := decodeBody[map[string]any](t, identity); value["id_value"] != "123412341234" {
 		t.Fatalf("identity after blank roster value = %s", identity.Body.String())
 	}
+}
+
+func TestBookingHTTPTimingLeads(t *testing.T) {
+	e := newAPIEnvironment(t)
+	admin := seedStaff(t, e, "timing-admin", "timing-admin@example.com", model.RoleAdmin, testPassword, nil)
+	agent := seedStaff(t, e, "timing-agent", "timing-agent@example.com", model.RoleAgent, testPassword, nil)
+	ac := e.signIn(t, admin.ID)
+
+	missingEnsure := strings.Replace(bookingBody(agent.ID), `"settings":{"ensure_opened_minutes":15}`, `"settings":{}`, 1)
+	expectFieldError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: missingEnsure}), http.StatusUnprocessableEntity, "settings.ensure_opened_minutes")
+
+	for _, field := range []string{"auto_trigger_start_at", "auto_trigger_end_at"} {
+		legacy := strings.Replace(bookingBody(agent.ID), `"ensure_opened_minutes":15`, fmt.Sprintf(`"ensure_opened_minutes":15,%q:"2030-01-01T09:00:00Z"`, field), 1)
+		expectFieldError(t, e.send(t, apiRequest{method: http.MethodPost, path: "/api/v1/bookings", cookie: ac, body: legacy}), http.StatusUnprocessableEntity, "settings."+field)
+	}
+
+	created := createBooking(t, e, ac, agent.ID)
+	path := "/api/v1/bookings/" + created.Booking.ID
+	for _, field := range []string{"auto_trigger_start_at", "auto_trigger_end_at"} {
+		body := fmt.Sprintf(`{"expected_revision":1,"settings":{%q:"2030-01-01T09:00:00Z","ensure_opened_minutes":15}}`, field)
+		expectFieldError(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: body}), http.StatusUnprocessableEntity, "settings."+field)
+	}
+	// An update may omit the ensure lead: a settings patch replaces the stored
+	// values, so the lead becomes unset and legacy rows stay editable.
+	expectStatus(t, e.send(t, apiRequest{method: http.MethodPatch, path: path, cookie: ac, body: `{"expected_revision":1,"settings":{"booking_alert_minutes":5}}`}), http.StatusOK)
 }

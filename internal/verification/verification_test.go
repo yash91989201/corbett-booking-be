@@ -91,31 +91,22 @@ func TestFreshNeverPrefetches(t *testing.T) {
 func TestReusePreparesAtLeadTime(t *testing.T) {
 	f := newFixture(t)
 	scheduled := f.now.Add(30 * time.Minute)
-	trigger := f.now.Add(10 * time.Minute)
-	if got := verification.EffectiveStart(model.BookingSettings{}, scheduled); !got.Equal(scheduled) {
-		t.Fatalf("fallback start = %v, want %v", got, scheduled)
-	}
-	if got := verification.EffectiveStart(model.BookingSettings{AutoTriggerStartAt: &trigger}, scheduled); !got.Equal(trigger) {
-		t.Fatalf("trigger start = %v, want %v", got, trigger)
-	}
-	start := verification.EffectiveStart(model.BookingSettings{AutoTriggerStartAt: &trigger}, scheduled)
-	at, ok := verification.PreparationTime(model.OTPPathReuse, start)
-	if !ok || !at.Equal(start.Add(-verification.PreparationLead)) {
+	at, ok := verification.PreparationTime(model.OTPPathReuse, scheduled)
+	if !ok || !at.Equal(scheduled.Add(-verification.PreparationLead)) {
 		t.Fatalf("PreparationTime() = %v, %v", at, ok)
 	}
-	if _, ok := verification.PreparationTime(model.OTPPathFresh, start); ok {
+	if _, ok := verification.PreparationTime(model.OTPPathFresh, scheduled); ok {
 		t.Fatal("fresh reported a preparation time")
 	}
-
 	f.now = at.Add(-time.Second)
-	due, err := f.coordinator().Prepare(context.Background(), testChallenge(), model.OTPPathReuse, start)
+	due, err := f.coordinator().Prepare(context.Background(), testChallenge(), model.OTPPathReuse, scheduled)
 	if err != nil || due || f.provider.issued != 0 {
 		t.Fatalf("before lead: due=%v err=%v issued=%d", due, err, f.provider.issued)
 	}
 
 	f.now = at
 	f.provider.expiry = at.Add(2 * time.Minute)
-	due, err = f.coordinator().Prepare(context.Background(), testChallenge(), model.OTPPathReuse, start)
+	due, err = f.coordinator().Prepare(context.Background(), testChallenge(), model.OTPPathReuse, scheduled)
 	if err != nil || !due || f.provider.issued != 1 {
 		t.Fatalf("at lead: due=%v err=%v issued=%d", due, err, f.provider.issued)
 	}

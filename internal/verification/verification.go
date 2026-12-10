@@ -87,26 +87,18 @@ func NewCoordinator(provider Provider, consumer Consumer, store *Store, now func
 	return &Coordinator{provider: provider, consumer: consumer, store: store, now: now}
 }
 
-// EffectiveStart is the trigger start when configured, else the scheduled
-// instant. Preparation timing is measured from it.
-func EffectiveStart(settings model.BookingSettings, scheduledAt time.Time) time.Time {
-	if settings.AutoTriggerStartAt != nil {
-		return *settings.AutoTriggerStartAt
-	}
-	return scheduledAt
-}
-
-// PreparationTime reports when a reuse code is due. Fresh never prefetches.
-func PreparationTime(path model.OTPPath, effectiveStart time.Time) (time.Time, bool) {
+// PreparationTime reports when a reuse code is due, measured from the
+// scheduled instant. Fresh never prefetches.
+func PreparationTime(path model.OTPPath, scheduledAt time.Time) (time.Time, bool) {
 	if path != model.OTPPathReuse {
 		return time.Time{}, false
 	}
-	return effectiveStart.Add(-PreparationLead), true
+	return scheduledAt.Add(-PreparationLead), true
 }
 
 // Prepare issues and stores a reuse code when it is due. Fresh returns
 // immediately without a provider call.
-func (c *Coordinator) Prepare(ctx context.Context, challenge Challenge, path model.OTPPath, effectiveStart time.Time) (bool, error) {
+func (c *Coordinator) Prepare(ctx context.Context, challenge Challenge, path model.OTPPath, scheduledAt time.Time) (bool, error) {
 	if path != model.OTPPathReuse {
 		return false, nil
 	}
@@ -119,7 +111,7 @@ func (c *Coordinator) Prepare(ctx context.Context, challenge Challenge, path mod
 	if !c.provider.SupportsAdvanceIssuance(challenge) {
 		return false, ErrReuseUnavailable
 	}
-	due := effectiveStart.Add(-PreparationLead)
+	due := scheduledAt.Add(-PreparationLead)
 	now := c.now()
 	if now.Before(due) {
 		return false, nil
