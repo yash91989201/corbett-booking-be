@@ -105,11 +105,11 @@ Each passenger SHALL have a name, gender, age, tourist type, nationality from th
 
 ### Requirement: Booking settings are validated and declarative
 
-The booking SHALL store the scheduled instant and a typed settings object for a WhatsApp number override, payment method preference, phase-two accelerator, optional trigger window, QR zoom, alert lead time, and OTP path. It SHALL treat settings as data. The booking API SHALL reject unknown keys and SHALL NOT accept OTPs or payment credentials as booking settings.
+The booking SHALL store `scheduled_at` as its sole automatic start and typed settings for a WhatsApp override, payment preference, phase-two accelerator, QR zoom, alert lead, Ensure opened lead, and OTP path. Leads SHALL be expressed in whole minutes before the scheduled instant. The API SHALL reject unsupported settings, including OTPs, payment credentials and legacy trigger overrides.
 
 #### Scenario: Admin sets booking timing and alert preferences
-- **WHEN** an admin submits an offset-bearing booking time, a valid trigger window, a nonnegative alert lead time, and multipliers from 1.1 through 2.0 inclusive
-- **THEN** the API accepts them and returns the timestamps as the same instants in UTC
+- **WHEN** an admin submits an offset-bearing schedule, nonnegative `booking_alert_minutes`, a positive `ensure_opened_minutes`, and multipliers from 1.1 through 2.0 inclusive
+- **THEN** the API returns the scheduled instant in UTC and both configured leads in minutes
 - **AND** stay dates remain date-only values
 
 #### Scenario: Booking omits a WhatsApp number override
@@ -117,8 +117,8 @@ The booking SHALL store the scheduled instant and a typed settings object for a 
 - **THEN** the API resolves the number from the assigned agent account without copying it into the booking record
 
 #### Scenario: Admin submits invalid settings
-- **WHEN** a multiplier falls outside the allowed range, a trigger end is at or before its effective start, or a request includes an unsupported setting
-- **THEN** the system returns field validation errors without applying the write
+- **WHEN** a multiplier is out of range, a lead is invalid, or a write contains an unsupported setting, including `auto_trigger_start_at` or `auto_trigger_end_at`
+- **THEN** the API returns field validation errors without applying the write
 
 #### Scenario: Legacy settings omit the OTP mode
 - **WHEN** the booking settings do not supply `otp_path`
@@ -129,9 +129,19 @@ The booking SHALL store the scheduled instant and a typed settings object for a 
 - **THEN** the mode is returned in authorized details and tracked as a configuration field change
 - **AND** unsupported mode values, OTPs, and independent send-suppression overrides are rejected
 
+#### Scenario: Existing booking predates Ensure opened
+- **WHEN** staff read a legacy booking with no Ensure opened lead
+- **THEN** it remains readable at its stored `scheduled_at`, and the missing lead is shown as unset
+- **AND** it is ineligible for Android scheduled automation until it has a valid lead
+
+#### Scenario: Source booking is copied into a test
+- **WHEN** an admin creates a linked test booking
+- **THEN** the two leads are copied as durations, with both effective instants derived from the test's own `scheduled_at`
+- **AND** the source timing is unchanged
+
 ### Requirement: Verification handoff follows the selected OTP path
 
-Fresh SHALL use the current run's authorized verification flow without prefetch. Reuse SHALL request a code approximately one minute before the effective run start only from an authorized provider that supports advance issuance for that verification. A prepared code SHALL be scoped to one booking, run, recipient, and challenge and be available only to its authorized consumer.
+Fresh SHALL use the current run's authorized verification flow without prefetch. Reuse SHALL request a code approximately one minute before `scheduled_at` only from an authorized provider that supports advance issuance for that verification. A prepared code SHALL be scoped to one booking, run, recipient, and challenge and be available only to its authorized consumer.
 
 #### Scenario: A prepared challenge is ready
 - **WHEN** the reuse consumer has a valid prepared code for the current verification challenge
