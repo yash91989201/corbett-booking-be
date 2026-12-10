@@ -380,6 +380,9 @@ func ValidateRoster(passengers []PassengerInput, counts PaxCountsInput) (model.P
 	checkCount("senior_citizen", counts.SeniorCitizen)
 	checkCount("student", counts.Student)
 	checkCount("children", counts.Children)
+	if actual["children"] > 4 {
+		errs["pax_count.children"] = "children count must be 4 or fewer"
+	}
 	if len(errs) > 0 {
 		return model.PaxCounts{}, errs
 	}

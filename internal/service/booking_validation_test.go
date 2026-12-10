@@ -98,6 +98,21 @@ func TestValidateRosterCategoryMismatch(t *testing.T) {
 	}
 }
 
+func TestValidateRosterChildrenLimit(t *testing.T) {
+	children := make([]PassengerInput, 5)
+	for i := range children {
+		children[i] = validPassenger()
+		children[i].PaxCategory = "children"
+		children[i].Age = 10
+	}
+	if _, errs := ValidateRoster(children, validCountsFor(children)); errs["pax_count.children"] == "" {
+		t.Fatalf("five children must fail: %v", errs)
+	}
+	if _, errs := ValidateRoster(children[:4], validCountsFor(children[:4])); len(errs) != 0 {
+		t.Fatalf("four children must pass: %v", errs)
+	}
+}
+
 func TestValidateRosterSeniorCitizen(t *testing.T) {
 	p := []PassengerInput{validPassenger()}
 	p[0].PaxCategory = "senior_citizen"

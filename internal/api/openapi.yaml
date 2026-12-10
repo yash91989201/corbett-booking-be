@@ -1383,7 +1383,7 @@ components:
       type: object
       additionalProperties: false
       required: [indian, foreigner, senior_citizen, student, children]
-      description: Each count must match the number of roster rows in that category.
+      description: Each count must match the number of roster rows in that category; children is capped at 4.
       properties:
         indian:
           type: integer
@@ -1400,6 +1400,7 @@ components:
         children:
           type: integer
           minimum: 0
+          maximum: 4
     PassengerInput:
       type: object
       additionalProperties: false
