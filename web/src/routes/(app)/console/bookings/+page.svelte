@@ -4,13 +4,32 @@
     createQuery,
     useQueryClient,
   } from "@tanstack/svelte-query";
-  import { goto } from "$app/navigation";
-  import EllipsisIcon from "@lucide/svelte/icons/ellipsis";
-  import PencilIcon from "@lucide/svelte/icons/pencil";
+  import {
+    columnFilteringFeature,
+    createFilteredRowModel,
+    createSortedRowModel,
+    createTable,
+    filterFn_equalsString,
+    filterFn_includesString,
+    FlexRender,
+    globalFilteringFeature,
+    renderComponent,
+    rowSortingFeature,
+    sortFn_alphanumeric,
+    sortFn_datetime,
+    tableFeatures,
+    type ColumnDef,
+  } from "@tanstack/svelte-table";
+  import ArrowDownIcon from "@lucide/svelte/icons/arrow-down";
+  import ArrowUpIcon from "@lucide/svelte/icons/arrow-up";
+  import ArrowUpDownIcon from "@lucide/svelte/icons/arrow-up-down";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
+  import SearchIcon from "@lucide/svelte/icons/search";
   import Trash2Icon from "@lucide/svelte/icons/trash-2";
   import UserPlusIcon from "@lucide/svelte/icons/user-plus";
+  import XIcon from "@lucide/svelte/icons/x";
+  import { goto } from "$app/navigation";
   import { api, ApiError } from "#lib/api.js";
   import { formatIndiaDayTime } from "#lib/format.js";
   import { notifyError, notifyFailure, notifySuccess } from "#lib/notify.js";
@@ -18,6 +37,7 @@
   import { session } from "#lib/session.svelte.js";
   import type {
     BookingList,
+    BookingStatus,
     BookingSummary,
     List,
     StaffAccount,
@@ -26,12 +46,16 @@
   import BookingStatusBadge from "#lib/components/bookings/booking-status-badge.svelte";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { ButtonGroup } from "#lib/components/ui/button-group/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import * as Empty from "#lib/components/ui/empty/index.js";
+  import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
+  import { bookingStatusLabels } from "#lib/booking.js";
+  import BookingNameLink from "./_components/booking-name-link.svelte";
+  import BookingRowActions from "./_components/booking-row-actions.svelte";
 
   const queryClient = useQueryClient();
   const accountId = $derived(session.account?.user.id ?? "");
@@ -81,9 +105,6 @@
   const agentNames = $derived(
     new Map(agentList.map((agent) => [agent.id, agent.name])),
   );
-  const eligible = $derived(
-    items.filter((booking) => booking.status === "CREATED"),
-  );
 
   let selectedIds = $state<string[]>([]);
   let reassignTargets = $state<BookingSummary[]>([]);
@@ -102,11 +123,6 @@
   const selected = $derived(
     items.filter((booking) => selectedIds.includes(booking.id)),
   );
-  const allSelected = $derived(
-    eligible.length > 0 &&
-      eligible.every((booking) => selectedIds.includes(booking.id)),
-  );
-  const someSelected = $derived(selected.length > 0 && !allSelected);
 
   const reassign = createMutation(() => ({
     mutationFn: async (input: {
@@ -306,57 +322,133 @@
     }
     notifyFailure(cause, "Request failed", fallback);
   }
-</script>
 
-{#snippet rowActions(booking: BookingSummary)}
-  {#if booking.status === "CREATED"}
-    <div class="flex items-center justify-end gap-1">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Edit ${booking.name}`}
-        title="Edit"
-        disabled={mutating}
-        onclick={() =>
-          goto(`/console/bookings/${encodeURIComponent(booking.id)}/edit`)}
-      >
-        <PencilIcon />
-      </Button>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Actions for ${booking.name}`}
-              disabled={mutating}
-            >
-              <EllipsisIcon />
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-44">
-          <DropdownMenu.Item
-            disabled={mutating}
-            onSelect={() => askReassign([booking])}
-          >
-            <UserPlusIcon />
-            Reassign
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            variant="destructive"
-            disabled={mutating}
-            onSelect={() => askDelete([booking])}
-          >
-            <Trash2Icon />
-            Delete
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    </div>
-  {/if}
-{/snippet}
+  // Table state is client-side over the current cursor page.
+  // shortcut: sorting and filtering apply to the loaded page only; move them
+  // to the list query once the dataset outgrows one page.
+  const features = tableFeatures({
+    columnFilteringFeature,
+    globalFilteringFeature,
+    rowSortingFeature,
+    filteredRowModel: createFilteredRowModel(),
+    sortedRowModel: createSortedRowModel(),
+    filterFns: {
+      equalsString: filterFn_equalsString,
+      includesString: filterFn_includesString,
+    },
+    sortFns: { alphanumeric: sortFn_alphanumeric, datetime: sortFn_datetime },
+  });
+
+  const columnTitles: Record<string, string> = {
+    name: "Name",
+    scheduled_at: "Scheduled",
+    status: "Status",
+    agent: "Agent",
+    actions: "Actions",
+  };
+
+  function agentNameOf(booking: BookingSummary): string {
+    return booking.agent_id
+      ? (agentNames.get(booking.agent_id) ?? "…")
+      : "Unassigned";
+  }
+
+  const columns = $derived.by<ColumnDef<typeof features, BookingSummary>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Name",
+        cell: (info) =>
+          renderComponent(BookingNameLink, { booking: info.row.original }),
+      },
+      {
+        id: "scheduled_at",
+        accessorFn: (booking) => booking.scheduled_at,
+        header: "Scheduled",
+        sortFn: "datetime",
+        enableGlobalFilter: false,
+        cell: (info) => formatIndiaDayTime(info.row.original.scheduled_at),
+      },
+      {
+        id: "status",
+        accessorFn: (booking) => bookingStatusLabels[booking.status],
+        header: "Status",
+        filterFn: "equalsString",
+        enableGlobalFilter: false,
+        cell: (info) =>
+          renderComponent(BookingStatusBadge, {
+            status: info.row.original.status,
+          }),
+      },
+      {
+        id: "agent",
+        accessorFn: agentNameOf,
+        header: "Agent",
+        filterFn: "equalsString",
+        cell: (info) => agentNameOf(info.row.original),
+      },
+      {
+        id: "actions",
+        header: "Actions",
+        enableSorting: false,
+        enableGlobalFilter: false,
+        cell: (info) =>
+          renderComponent(BookingRowActions, {
+            booking: info.row.original,
+            disabled: mutating,
+            onReassign: (booking) => askReassign([booking]),
+            onDelete: (booking) => askDelete([booking]),
+          }),
+      },
+    ],
+  );
+
+  const table = createTable({
+    features,
+    get columns() {
+      return columns;
+    },
+    get data() {
+      return items;
+    },
+    globalFilterFn: "includesString",
+  });
+
+  const rows = $derived(table.getRowModel().rows);
+  const eligible = $derived(
+    rows
+      .map((row) => row.original)
+      .filter((booking) => booking.status === "CREATED"),
+  );
+  const allSelected = $derived(
+    eligible.length > 0 &&
+      eligible.every((booking) => selectedIds.includes(booking.id)),
+  );
+  const someSelected = $derived(selected.length > 0 && !allSelected);
+
+  const columnFilters = $derived(table.atoms.columnFilters.get());
+  const search = $derived(table.atoms.globalFilter.get() ?? "");
+  const statusFilter = $derived(
+    (columnFilters.find((filter) => filter.id === "status")?.value as
+      | string
+      | undefined) ?? "all",
+  );
+  const agentFilter = $derived(
+    (columnFilters.find((filter) => filter.id === "agent")?.value as
+      | string
+      | undefined) ?? "all",
+  );
+  const filtered = $derived(search !== "" || columnFilters.length > 0);
+
+  function setColumnFilter(columnId: string, value: string) {
+    table.getColumn(columnId)?.setFilterValue(value === "all" ? undefined : value);
+  }
+
+  function clearFilters() {
+    table.resetColumnFilters();
+    table.resetGlobalFilter();
+  }
+</script>
 
 <Card.Root>
   <Card.Content class="space-y-6" aria-busy={mutating}>
@@ -441,41 +533,112 @@
             </Empty.Content>
           </Empty.Root>
         {:else}
-          {#if selected.length > 0}
-            <div
-              class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2"
-            >
-              <p class="text-sm font-medium">{selected.length} selected</p>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onclick={() => (selectedIds = [])}
-                  disabled={mutating}
-                >
-                  Clear
+          <div class="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+            <InputGroup.Root class="lg:max-w-xs">
+              <InputGroup.Addon>
+                <SearchIcon />
+              </InputGroup.Addon>
+              <InputGroup.Input
+                type="search"
+                value={search}
+                placeholder="Search name or agent"
+                aria-label="Search bookings"
+                oninput={(event) =>
+                  table.setGlobalFilter(event.currentTarget.value)}
+              />
+            </InputGroup.Root>
+            <div class="flex flex-wrap items-center gap-2">
+              <Select.Root
+                type="single"
+                value={statusFilter}
+                onValueChange={(value) =>
+                  value && setColumnFilter("status", value)}
+              >
+                <Select.Trigger size="sm" aria-label="Filter by status">
+                  {statusFilter === "all"
+                    ? "All statuses"
+                    : bookingStatusLabels[statusFilter as BookingStatus]}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="all" label="All statuses"
+                    >All statuses</Select.Item
+                  >
+                  {#each Object.entries(bookingStatusLabels) as [
+                    value,
+                    label,
+                  ] (value)}
+                    <Select.Item {value} label={label}>{label}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+              <Select.Root
+                type="single"
+                value={agentFilter}
+                onValueChange={(value) =>
+                  value && setColumnFilter("agent", value)}
+              >
+                <Select.Trigger size="sm" aria-label="Filter by agent">
+                  {agentFilter === "all" ? "All agents" : agentFilter}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="all" label="All agents"
+                    >All agents</Select.Item
+                  >
+                  {#each agentList as agent (agent.id)}
+                    <Select.Item value={agent.name} label={agent.name}
+                      >{agent.name}</Select.Item
+                    >
+                  {/each}
+                  {#if items.some((booking) => booking.agent_id === null)}
+                    <Select.Item value="Unassigned" label="Unassigned"
+                      >Unassigned</Select.Item
+                    >
+                  {/if}
+                </Select.Content>
+              </Select.Root>
+              {#if filtered}
+                <Button variant="ghost" size="sm" onclick={clearFilters}>
+                  Clear filters
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => askReassign(selected)}
-                  disabled={mutating}
-                >
-                  <UserPlusIcon />
-                  Reassign selected
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onclick={() => askDelete(selected)}
-                  disabled={mutating}
-                >
-                  <Trash2Icon />
-                  Delete selected
-                </Button>
-              </div>
+              {/if}
             </div>
-          {/if}
+            {#if selected.length > 0}
+              <div class="flex flex-wrap items-center gap-2 lg:ml-auto">
+                <ButtonGroup aria-label="Selected bookings">
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="Clear selection"
+                    title="Clear selection"
+                    onclick={() => (selectedIds = [])}
+                    disabled={mutating}
+                  >
+                    <XIcon />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={() => askReassign(selected)}
+                    disabled={mutating}
+                  >
+                    <UserPlusIcon />
+                    Reassign
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    class="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+                    aria-label="Delete selected"
+                    title="Delete selected"
+                    onclick={() => askDelete(selected)}
+                    disabled={mutating}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </ButtonGroup>
+              </div>
+            {/if}
+          </div>
 
           {#if failures.length > 0}
             <ul
@@ -489,33 +652,108 @@
             </ul>
           {/if}
 
-          <div class="hidden overflow-hidden rounded-lg border md:block">
-            <Table.Root>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head class="w-10">
-                    <SelectionCheckbox
-                      checked={allSelected}
-                      indeterminate={someSelected}
-                      label="Select all created bookings on this page"
-                      onchange={toggleAll}
-                    />
-                  </Table.Head>
-                  <Table.Head>Name</Table.Head>
-                  <Table.Head>Scheduled</Table.Head>
-                  <Table.Head>Status</Table.Head>
-                  <Table.Head>Agent</Table.Head>
-                  <Table.Head class="text-right">Actions</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {#each items as booking (booking.id)}
-                  <Table.Row
-                    data-state={selectedIds.includes(booking.id)
-                      ? "selected"
-                      : undefined}
-                  >
-                    <Table.Cell>
+          {#if rows.length === 0}
+            <Empty.Root class="border">
+              <Empty.Header>
+                <Empty.Title>No bookings match</Empty.Title>
+                <Empty.Description>
+                  Clear the search or filters to see every booking on this
+                  page.
+                </Empty.Description>
+              </Empty.Header>
+              <Empty.Content>
+                <Button variant="outline" size="sm" onclick={clearFilters}>
+                  Clear filters
+                </Button>
+              </Empty.Content>
+            </Empty.Root>
+          {:else}
+            <div class="hidden overflow-hidden rounded-lg border md:block">
+              <Table.Root>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.Head class="w-10">
+                      <SelectionCheckbox
+                        checked={allSelected}
+                        indeterminate={someSelected}
+                        label="Select all created bookings on this page"
+                        onchange={toggleAll}
+                      />
+                    </Table.Head>
+                    {#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
+                      {#each headerGroup.headers as header (header.id)}
+                        {#if !header.isPlaceholder}
+                          <Table.Head
+                            class={header.column.id === "actions"
+                              ? "text-right"
+                              : undefined}
+                          >
+                            {#if header.column.getCanSort()}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                class="-ml-3 h-8"
+                                aria-label={`Sort by ${columnTitles[header.column.id] ?? header.column.id}`}
+                                onclick={header.column.getToggleSortingHandler()}
+                              >
+                                {columnTitles[header.column.id] ??
+                                  header.column.id}
+                                {#if header.column.getIsSorted() === "asc"}
+                                  <ArrowUpIcon />
+                                {:else if header.column.getIsSorted() ===
+                                  "desc"}
+                                  <ArrowDownIcon />
+                                {:else}
+                                  <ArrowUpDownIcon class="opacity-50" />
+                                {/if}
+                              </Button>
+                            {:else}
+                              <FlexRender {header} />
+                            {/if}
+                          </Table.Head>
+                        {/if}
+                      {/each}
+                    {/each}
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {#each rows as row (row.id)}
+                    <Table.Row
+                      data-state={selectedIds.includes(row.original.id)
+                        ? "selected"
+                        : undefined}
+                    >
+                      <Table.Cell>
+                        {#if row.original.status === "CREATED"}
+                          <SelectionCheckbox
+                            checked={selectedIds.includes(row.original.id)}
+                            label={`Select ${row.original.name}`}
+                            onchange={(checked) =>
+                              toggleSelected(row.original.id, checked)}
+                          />
+                        {/if}
+                      </Table.Cell>
+                      {#each row.getAllCells() as cell (cell.id)}
+                        <Table.Cell
+                          class={cell.column.id === "actions"
+                            ? "text-right"
+                            : undefined}
+                        >
+                          <FlexRender {cell} />
+                        </Table.Cell>
+                      {/each}
+                    </Table.Row>
+                  {/each}
+                </Table.Body>
+              </Table.Root>
+            </div>
+
+            <ul class="space-y-3 md:hidden">
+              {#each rows as row (row.id)}
+                {@const booking = row.original}
+                <li class="rounded-lg border p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex min-w-0 items-start gap-3">
                       {#if booking.status === "CREATED"}
                         <SelectionCheckbox
                           checked={selectedIds.includes(booking.id)}
@@ -524,79 +762,45 @@
                             toggleSelected(booking.id, checked)}
                         />
                       {/if}
-                    </Table.Cell>
-                    <Table.Cell>
-                      <a
-                        href={`/console/bookings/${encodeURIComponent(booking.id)}`}
-                        class="font-medium underline-offset-4 hover:underline"
-                      >
-                        {booking.name}
-                      </a>
-                    </Table.Cell>
-                    <Table.Cell
-                      >{formatIndiaDayTime(booking.scheduled_at)}</Table.Cell
-                    >
-                    <Table.Cell
-                      ><BookingStatusBadge
-                        status={booking.status}
-                      /></Table.Cell
-                    >
-                    <Table.Cell>
-                      {booking.agent_id
-                        ? (agentNames.get(booking.agent_id) ?? "…")
-                        : "Unassigned"}
-                    </Table.Cell>
-                    <Table.Cell class="text-right"
-                      >{@render rowActions(booking)}</Table.Cell
-                    >
-                  </Table.Row>
-                {/each}
-              </Table.Body>
-            </Table.Root>
-          </div>
-
-          <ul class="space-y-3 md:hidden">
-            {#each items as booking (booking.id)}
-              <li class="rounded-lg border p-4">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="flex min-w-0 items-start gap-3">
-                    {#if booking.status === "CREATED"}
-                      <SelectionCheckbox
-                        checked={selectedIds.includes(booking.id)}
-                        label={`Select ${booking.name}`}
-                        onchange={(checked) =>
-                          toggleSelected(booking.id, checked)}
+                      <div class="min-w-0">
+                        <BookingNameLink
+                          {booking}
+                          class="block truncate text-primary"
+                        />
+                        <p
+                          class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+                        >
+                          {formatIndiaDayTime(booking.scheduled_at)}
+                          <BookingStatusBadge status={booking.status} />
+                        </p>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                          {agentNameOf(booking)}
+                        </p>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <BookingRowActions
+                        {booking}
+                        disabled={mutating}
+                        onReassign={(target) => askReassign([target])}
+                        onDelete={(target) => askDelete([target])}
                       />
-                    {/if}
-                    <div class="min-w-0">
-                      <a
-                        href={`/console/bookings/${encodeURIComponent(booking.id)}`}
-                        class="block truncate font-medium text-primary underline-offset-4 hover:underline"
-                      >
-                        {booking.name}
-                      </a>
-                      <p class="mt-1 text-sm text-muted-foreground">
-                        {formatIndiaDayTime(booking.scheduled_at)}
-                      </p>
-                      <p class="mt-1 text-sm text-muted-foreground">
-                        {booking.agent_id
-                          ? (agentNames.get(booking.agent_id) ?? "…")
-                          : "Unassigned"}
-                      </p>
                     </div>
                   </div>
-                  <div class="flex shrink-0 items-center gap-2">
-                    <BookingStatusBadge status={booking.status} />
-                    {@render rowActions(booking)}
-                  </div>
-                </div>
-              </li>
-            {/each}
-          </ul>
+                </li>
+              {/each}
+            </ul>
+          {/if}
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-4">
             <p class="text-sm text-muted-foreground">
-              {items.length} on this page
+              {#if selected.length > 0}
+                {selected.length} of {rows.length} selected
+              {:else if filtered}
+                {rows.length} of {items.length} on this page
+              {:else}
+                {items.length} on this page
+              {/if}
             </p>
             <div class="flex items-center gap-2">
               <Button
