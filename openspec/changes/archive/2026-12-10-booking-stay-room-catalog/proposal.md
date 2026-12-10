@@ -6,7 +6,7 @@ Free-text stay and room names allow inconsistent entries and cannot distinguish 
 
 ## What Changes
 
-- Add admin-managed stays and stay-scoped rooms. Backfill booking references and replace text inputs with searchable selectors. **BREAKING** Booking writes use catalog IDs after cutover.
+- Add admin-managed stays and stay-scoped rooms with rename, add and archive. Backfill booking references and replace text inputs with searchable selectors. **BREAKING** Booking writes use catalog IDs after cutover.
 
 ## Capabilities
 

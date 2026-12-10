@@ -6,12 +6,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { clearBookingDraft } from '#lib/booking-draft.js';
-	import { bookingsQueryKey, staffQueryKey } from '#lib/query.js';
+	import { bookingsQueryKey, staffQueryKey, staysQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import type {
 		BookingOptions,
 		BookingResponse,
 		BookingWrite,
+		CatalogList,
 		List,
 		StaffAccount
 	} from '#lib/types.js';
@@ -32,6 +33,11 @@
 		queryFn: ({ signal }) => api.get<BookingOptions>('/api/v1/bookings/options', { signal }),
 		enabled: accountId !== ''
 	}));
+	const staysQuery = createQuery(() => ({
+		queryKey: staysQueryKey(accountId),
+		queryFn: ({ signal }) => api.get<CatalogList>('/api/v1/stays', { signal }),
+		enabled: accountId !== ''
+	}));
 
 	async function save(body: BookingWrite): Promise<void> {
 		const answer = await api.post<BookingResponse>('/api/v1/bookings', { body });
@@ -45,12 +51,13 @@
 	function retry(): void {
 		void agentsQuery.refetch();
 		void optionsQuery.refetch();
+		void staysQuery.refetch();
 	}
 </script>
 
-{#if agentsQuery.isLoading || optionsQuery.isLoading}
+{#if agentsQuery.isLoading || optionsQuery.isLoading || staysQuery.isLoading}
 	<p class="text-sm text-muted-foreground">Loading…</p>
-{:else if (agentsQuery.isError && !agentsQuery.data) || (optionsQuery.isError && !optionsQuery.data)}
+{:else if (agentsQuery.isError && !agentsQuery.data) || (optionsQuery.isError && !optionsQuery.data) || (staysQuery.isError && !staysQuery.data)}
 	<Card.Root>
 		<Card.Content class="flex flex-col items-start gap-3">
 			<p class="text-sm text-muted-foreground">The booking form could not be loaded.</p>
@@ -61,6 +68,7 @@
 	<BookingEditor
 		mode="create"
 		agents={agentsQuery.data?.items ?? []}
+		stays={staysQuery.data?.items ?? []}
 		nationalities={optionsQuery.data?.nationalities ?? []}
 		draftKey={draftKey}
 		detailHref={null}

@@ -26,6 +26,10 @@ The system SHALL require a valid catalog room belonging to the selected stay, 1â
 - **WHEN** a booking references a stay or room that has since been archived
 - **THEN** the booking still displays that selection and the admin can save unrelated permitted edits
 
+#### Scenario: A referenced catalog entry is renamed
+- **WHEN** an admin renames a stay or room that an existing booking references
+- **THEN** the booking displays the new label and keeps its check-in, check-out, room count and catalog references
+
 #### Scenario: Existing free-text bookings are migrated
 - **WHEN** a booking with stored stay and room names is migrated
 - **THEN** equivalent catalog entries are linked under the correct stay and the booking retains its check-in, check-out, and room count

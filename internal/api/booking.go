@@ -79,11 +79,15 @@ func (v bookingWrite) bookingType() (string, bool) {
 }
 
 type bookingDetails struct {
-	CheckIn   string `json:"check_in"`
-	CheckOut  string `json:"check_out"`
-	RoomCount int    `json:"room_count"`
-	StayName  string `json:"stay_name"`
-	RoomName  string `json:"room_name"`
+	CheckIn      string `json:"check_in"`
+	CheckOut     string `json:"check_out"`
+	RoomCount    int    `json:"room_count"`
+	RoomID       string `json:"room_id"`
+	StayID       string `json:"stay_id"`
+	StayName     string `json:"stay_name"`
+	RoomName     string `json:"room_name"`
+	StayArchived bool   `json:"stay_archived"`
+	RoomArchived bool   `json:"room_archived"`
 }
 type bookingView struct {
 	*model.Booking
@@ -95,7 +99,11 @@ type bookingView struct {
 func view(d *service.BookingDetail) any {
 	return struct {
 		Booking bookingView `json:"booking"`
-	}{bookingView{d.Booking, bookingDetails{d.Details.CheckIn.Format(time.DateOnly), d.Details.CheckOut.Format(time.DateOnly), d.Details.RoomCount, d.Details.StayName, d.Details.RoomName}, d.PaxCount, d.Passengers}}
+	}{bookingView{d.Booking, bookingDetails{
+		d.Details.CheckIn.Format(time.DateOnly), d.Details.CheckOut.Format(time.DateOnly), d.Details.RoomCount,
+		d.Details.RoomID, d.Details.StayID, d.Details.StayName, d.Details.RoomName,
+		d.Details.StayArchived, d.Details.RoomArchived,
+	}, d.PaxCount, d.Passengers}}
 }
 func noStore(w http.ResponseWriter) { w.Header().Set("Cache-Control", "no-store") }
 func (h *BookingHandler) Options(w http.ResponseWriter, r *http.Request) {

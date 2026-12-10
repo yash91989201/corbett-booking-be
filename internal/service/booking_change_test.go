@@ -42,7 +42,7 @@ func seedChangeBooking(t *testing.T, cipher *identitycrypto.Cipher, f *bookingFi
 		Status: model.BookingStatusCreated, ScheduledAt: scheduled,
 		ConfigRevision: 1, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
-	d := &model.BookingDetails{BookingID: b.ID, CheckIn: checkIn, CheckOut: checkOut, RoomCount: 1, StayName: "Stay", RoomName: "Room"}
+	d := &model.BookingDetails{BookingID: b.ID, CheckIn: checkIn, CheckOut: checkOut, RoomCount: 1, StayID: "stay-1", RoomID: "room-1"}
 	enc, key, err := cipher.Encrypt(b.ID, "passenger-1", "PASSPORT", "TEST123")
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestBookingChangeMarkers(t *testing.T) {
 		Name:             &name,
 		ScheduledAt:      &scheduled,
 		Settings:         &SettingsInput{BookingAlertMinutes: &alert},
-		Details:          &StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 2, StayName: "Stay", RoomName: "Room"},
+		Details:          &StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 2, StayID: "stay-1", RoomID: "room-1"},
 		Passengers:       &roster,
 		PaxCount:         &counts,
 	})

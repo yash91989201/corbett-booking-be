@@ -75,8 +75,47 @@ export interface BookingDetails {
 	check_in: string;
 	check_out: string;
 	room_count: number;
+	room_id: string;
+	stay_id: string;
 	stay_name: string;
 	room_name: string;
+	stay_archived: boolean;
+	room_archived: boolean;
+}
+
+// Write shape for the stay selection step; the server resolves names.
+export interface BookingDetailsWrite {
+	check_in: string;
+	check_out: string;
+	room_count: number;
+	stay_id: string;
+	room_id: string;
+}
+
+export interface Room {
+	id: string;
+	stay_id: string;
+	name: string;
+	archived_at: string | null;
+}
+
+export interface Stay {
+	id: string;
+	name: string;
+	archived_at: string | null;
+	rooms: Room[];
+}
+
+export interface CatalogList {
+	items: Stay[];
+}
+
+export interface CatalogStayResponse {
+	stay: Stay;
+}
+
+export interface CatalogRoomResponse {
+	room: Room;
 }
 
 export interface PaxCounts {
@@ -172,7 +211,7 @@ export interface BookingWrite {
 	agent_id: string;
 	scheduled_at: string;
 	settings: BookingSettings;
-	details: BookingDetails;
+	details: BookingDetailsWrite;
 	pax_count: PaxCounts;
 	passengers: PassengerInput[];
 }

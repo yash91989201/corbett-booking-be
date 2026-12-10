@@ -79,7 +79,10 @@ const bookingDetailColumns = bookingColumns + `,
 const passengerColumns = `id, booking_id, position, name, gender, age, pax_category,
 	tourist_type, nationality, id_type, id_value_encrypted, id_value_key_id`
 
-const detailsColumns = `booking_id, check_in, check_out, room_count, stay_name, room_name`
+const detailsColumns = `details.booking_id, details.check_in, details.check_out, details.room_count,
+	details.room_id, stays.id AS stay_id, stays.name AS stay_name,
+	stays.archived_at IS NOT NULL AS stay_archived, rooms.name AS room_name,
+	rooms.archived_at IS NOT NULL AS room_archived`
 
 func (r *bookingRepository) Create(booking *model.Booking, details *model.BookingDetails, passengers []model.BookingPassenger) error {
 	tx, err := r.db.Beginx()
@@ -95,6 +98,12 @@ func (r *bookingRepository) Create(booking *model.Booking, details *model.Bookin
 		}
 		booking.AgentWhatsAppNumber = whatsapp
 	}
+	selection, err := lockCatalogSelection(tx, details.StayID, details.RoomID)
+	if err != nil {
+		return err
+	}
+	details.StayName, details.RoomName = selection.StayName, selection.RoomName
+	details.StayArchived, details.RoomArchived = selection.StayArchived, selection.RoomArchived
 	if _, err := tx.Exec(`
 		INSERT INTO bookings (
 			id, name, agent_id, created_by_admin_id, status, booking_type, scheduled_at,
@@ -106,10 +115,9 @@ func (r *bookingRepository) Create(booking *model.Booking, details *model.Bookin
 		return err
 	}
 	if _, err := tx.Exec(`
-		INSERT INTO booking_details (
-			booking_id, check_in, check_out, room_count, stay_name, room_name
-		) VALUES ($1, $2, $3, $4, $5, $6)
-	`, details.BookingID, details.CheckIn, details.CheckOut, details.RoomCount, details.StayName, details.RoomName); err != nil {
+		INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+		VALUES ($1, $2, $3, $4, $5)
+	`, details.BookingID, details.CheckIn, details.CheckOut, details.RoomCount, details.RoomID); err != nil {
 		return err
 	}
 	if err := insertPassengers(tx, passengers); err != nil {
@@ -203,6 +211,29 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 	if current.ConfigRevision != patch.ExpectedRevision {
 		return nil, nil, nil, ErrBookingRevisionStale
 	}
+	if patch.Details != nil {
+		currentSelection := struct {
+			RoomID string `db:"room_id"`
+			StayID string `db:"stay_id"`
+		}{}
+		if err := tx.Get(&currentSelection, `
+			SELECT details.room_id, rooms.stay_id
+			FROM booking_details AS details
+			JOIN booking_rooms AS rooms ON rooms.id = details.room_id
+			WHERE details.booking_id = $1
+		`, id); err != nil {
+			return nil, nil, nil, err
+		}
+		if patch.Details.RoomID == currentSelection.RoomID {
+			// An unchanged selection may reference an archived option so an
+			// unrelated edit still saves.
+			if patch.Details.StayID != currentSelection.StayID {
+				return nil, nil, nil, ErrRoomStayMismatch
+			}
+		} else if _, err := lockCatalogSelection(tx, patch.Details.StayID, patch.Details.RoomID); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 
 	agentChanged := patch.AgentID != nil && (current.AgentID == nil || *current.AgentID != *patch.AgentID)
 	if agentChanged {
@@ -251,15 +282,13 @@ func (r *bookingRepository) Update(id string, patch BookingPatch) (*model.Bookin
 	}
 	if patch.Details != nil {
 		if _, err := tx.Exec(`
-			INSERT INTO booking_details (
-				booking_id, check_in, check_out, room_count, stay_name, room_name
-			) VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+			VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (booking_id) DO UPDATE SET
 				check_in = EXCLUDED.check_in, check_out = EXCLUDED.check_out,
-				room_count = EXCLUDED.room_count, stay_name = EXCLUDED.stay_name,
-				room_name = EXCLUDED.room_name
-		`, patch.Details.BookingID, patch.Details.CheckIn, patch.Details.CheckOut, patch.Details.RoomCount,
-			patch.Details.StayName, patch.Details.RoomName); err != nil {
+				room_count = EXCLUDED.room_count, room_id = EXCLUDED.room_id
+		`, patch.Details.BookingID, patch.Details.CheckIn, patch.Details.CheckOut,
+			patch.Details.RoomCount, patch.Details.RoomID); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -427,7 +456,11 @@ func readDetail(queryer detailReader, id string) (*model.Booking, *model.Booking
 		return nil, nil, nil, err
 	}
 	details := &model.BookingDetails{}
-	err = queryer.Get(details, `SELECT `+detailsColumns+` FROM booking_details WHERE booking_id = $1`, id)
+	err = queryer.Get(details, `SELECT `+detailsColumns+`
+		FROM booking_details AS details
+		JOIN booking_rooms AS rooms ON rooms.id = details.room_id
+		JOIN booking_stays AS stays ON stays.id = rooms.stay_id
+		WHERE details.booking_id = $1`, id)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -492,6 +525,60 @@ func insertPassengers(tx *sqlx.Tx, passengers []model.BookingPassenger) error {
 		}
 	}
 	return nil
+}
+
+type catalogSelection struct {
+	StayName     string
+	StayArchived bool
+	RoomName     string
+	RoomArchived bool
+}
+
+// lockCatalogSelection serializes a new selection with archiving: it holds
+// shared locks on the stay and room rows until the booking write commits.
+func lockCatalogSelection(tx *sqlx.Tx, stayID, roomID string) (*catalogSelection, error) {
+	stay := struct {
+		Name     string `db:"name"`
+		Archived bool   `db:"archived"`
+	}{}
+	err := tx.Get(&stay, `
+		SELECT name, archived_at IS NOT NULL AS archived
+		FROM booking_stays WHERE id = $1 FOR SHARE
+	`, stayID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrStayNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	room := struct {
+		StayID   string `db:"stay_id"`
+		Name     string `db:"name"`
+		Archived bool   `db:"archived"`
+	}{}
+	err = tx.Get(&room, `
+		SELECT stay_id, name, archived_at IS NOT NULL AS archived
+		FROM booking_rooms WHERE id = $1 FOR SHARE
+	`, roomID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrRoomNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if room.StayID != stayID {
+		return nil, ErrRoomStayMismatch
+	}
+	if stay.Archived {
+		return nil, ErrStayArchived
+	}
+	if room.Archived {
+		return nil, ErrRoomArchived
+	}
+	return &catalogSelection{
+		StayName: stay.Name, StayArchived: stay.Archived,
+		RoomName: room.Name, RoomArchived: room.Archived,
+	}, nil
 }
 
 func lockAgent(tx *sqlx.Tx, id string) (*string, error) {

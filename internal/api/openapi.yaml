@@ -40,6 +40,8 @@ tags:
     description: Role-scoped admin and agent account management.
   - name: Bookings
     description: Admin booking configuration and assigned agent access.
+  - name: Booking catalog
+    description: Admin-managed stays and their rooms.
 paths:
   /api/v1/openapi.yaml:
     get:
@@ -638,6 +640,228 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/v1/stays:
+    get:
+      tags: [Booking catalog]
+      operationId: listStays
+      summary: List stays and their rooms
+      description: Admin only. Archived stays and rooms are included so existing bookings can keep their readable labels.
+      responses:
+        '200':
+          description: Stays with their rooms.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StayList'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+    post:
+      tags: [Booking catalog]
+      operationId: createStay
+      summary: Add a stay
+      description: Admin only. The trimmed name must be unique ignoring case. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogNameRequest'
+      responses:
+        '201':
+          description: Created stay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StayResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '409':
+          description: A stay with this name already exists (`duplicate_stay_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/stays/{id}:
+    parameters:
+      - $ref: '#/components/parameters/StayID'
+    patch:
+      tags: [Booking catalog]
+      operationId: renameStay
+      summary: Rename a stay
+      description: Admin only. The trimmed name must stay unique ignoring case. The stay keeps its ID and rooms, and booking labels follow the new name. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogNameRequest'
+      responses:
+        '200':
+          description: Renamed stay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StayResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: A stay with this name already exists (`duplicate_stay_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/stays/{id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/StayID'
+    post:
+      tags: [Booking catalog]
+      operationId: archiveStay
+      summary: Archive a stay
+      description: Admin only. All rooms of the stay become unavailable for new selections; existing bookings keep their labels. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      responses:
+        '204':
+          description: The stay is archived.
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+
+  /api/v1/stays/{id}/rooms:
+    parameters:
+      - $ref: '#/components/parameters/StayID'
+    post:
+      tags: [Booking catalog]
+      operationId: createRoom
+      summary: Add a room to a stay
+      description: Admin only. The trimmed name must be unique ignoring case within the stay. A room cannot be added to an archived stay. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogNameRequest'
+      responses:
+        '201':
+          description: Created room.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: The room already exists in this stay (`duplicate_room_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/stays/{id}/rooms/{roomId}:
+    parameters:
+      - $ref: '#/components/parameters/StayID'
+      - $ref: '#/components/parameters/RoomID'
+    patch:
+      tags: [Booking catalog]
+      operationId: renameRoom
+      summary: Rename a room
+      description: Admin only. The trimmed name must stay unique ignoring case within the stay. The room keeps its ID and bookings, and booking labels follow the new name. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogNameRequest'
+      responses:
+        '200':
+          description: Renamed room.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          description: A room with this name already exists in the stay (`duplicate_room_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/stays/{id}/rooms/{roomId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/StayID'
+      - $ref: '#/components/parameters/RoomID'
+    post:
+      tags: [Booking catalog]
+      operationId: archiveRoom
+      summary: Archive a room
+      description: Admin only. Existing bookings keep their labels. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      responses:
+        '204':
+          description: The room is archived.
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+
   /api/v1/bookings:
     get:
       tags: [Bookings]
@@ -1168,6 +1392,20 @@ components:
       description: The booking ID.
       schema:
         type: string
+    StayID:
+      name: id
+      in: path
+      required: true
+      description: The stay ID.
+      schema:
+        type: string
+    RoomID:
+      name: roomId
+      in: path
+      required: true
+      description: The room ID.
+      schema:
+        type: string
     BookingCSRF:
       name: X-CSRF-Token
       in: header
@@ -1359,11 +1597,11 @@ components:
         booking_alert_minutes:
           type: integer
           minimum: 0
-    BookingDetails:
+    BookingDetailsWrite:
       type: object
       additionalProperties: false
-      required: [check_in, check_out, room_count, stay_name, room_name]
-      description: Check-out must be later than check-in.
+      required: [check_in, check_out, room_count, stay_id, room_id]
+      description: Check-out must be later than check-in. The room must belong to the stay and both must be active, except that an unchanged existing selection may stay archived.
       properties:
         check_in:
           type: string
@@ -1375,10 +1613,37 @@ components:
           type: integer
           minimum: 1
           maximum: 3
+        stay_id:
+          type: string
+        room_id:
+          type: string
+    BookingDetails:
+      type: object
+      required: [check_in, check_out, room_count, room_id, stay_id, stay_name, room_name, stay_archived, room_archived]
+      description: The stored room selection. Labels and archived flags are derived from the room and its parent stay.
+      properties:
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        room_count:
+          type: integer
+          minimum: 1
+          maximum: 3
+        room_id:
+          type: string
+        stay_id:
+          type: string
         stay_name:
           type: string
         room_name:
           type: string
+        stay_archived:
+          type: boolean
+        room_archived:
+          type: boolean
     PaxCounts:
       type: object
       additionalProperties: false
@@ -1474,6 +1739,61 @@ components:
           type: boolean
         back:
           type: boolean
+    CatalogNameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+    Room:
+      type: object
+      required: [id, stay_id, name, archived_at]
+      properties:
+        id:
+          type: string
+        stay_id:
+          type: string
+        name:
+          type: string
+        archived_at:
+          type: [string, 'null']
+          format: date-time
+    Stay:
+      type: object
+      required: [id, name, archived_at, rooms]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        archived_at:
+          type: [string, 'null']
+          format: date-time
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+    StayList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Stay'
+    StayResponse:
+      type: object
+      required: [stay]
+      properties:
+        stay:
+          $ref: '#/components/schemas/Stay'
+    RoomResponse:
+      type: object
+      required: [room]
+      properties:
+        room:
+          $ref: '#/components/schemas/Room'
     CreateBookingRequest:
       type: object
       additionalProperties: false
@@ -1494,7 +1814,7 @@ components:
         settings:
           $ref: '#/components/schemas/BookingSettings'
         details:
-          $ref: '#/components/schemas/BookingDetails'
+          $ref: '#/components/schemas/BookingDetailsWrite'
         pax_count:
           $ref: '#/components/schemas/PaxCounts'
         passengers:
@@ -1529,7 +1849,7 @@ components:
         settings:
           $ref: '#/components/schemas/BookingSettings'
         details:
-          $ref: '#/components/schemas/BookingDetails'
+          $ref: '#/components/schemas/BookingDetailsWrite'
         pax_count:
           $ref: '#/components/schemas/PaxCounts'
         passengers:

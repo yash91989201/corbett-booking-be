@@ -44,6 +44,9 @@ func (f *bookingFixture) Update(id string, p repository.BookingPatch) (*model.Bo
 	if f.b.ConfigRevision != p.ExpectedRevision {
 		return nil, nil, nil, repository.ErrBookingRevisionStale
 	}
+	if p.Details != nil {
+		f.d = p.Details
+	}
 	if p.Passengers != nil {
 		f.p = *p.Passengers
 	}
@@ -77,7 +80,7 @@ func TestBookingServiceAssignmentAndIdentity(t *testing.T) {
 	f := &bookingFixture{}
 	s := NewBookingService(f, cipher)
 	one, zero := 1, 0
-	input := CreateBookingInput{Name: "Trip", BookingType: "indian", AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z", Details: StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayName: "Stay", RoomName: "Room"}, Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "TEST123"}}, PaxCount: PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero}}
+	input := CreateBookingInput{Name: "Trip", BookingType: "indian", AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z", Details: StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayID: "stay-1", RoomID: "room-1"}, Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT", IDValue: "TEST123"}}, PaxCount: PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero}}
 	// The override is persisted; the service no longer reads staff accounts.
 	number := "+919999999999"
 	input.Settings.WhatsAppNumber = &number
@@ -192,7 +195,7 @@ func TestBookingServiceBookingType(t *testing.T) {
 	newInput := func(bookingType string) CreateBookingInput {
 		return CreateBookingInput{
 			Name: "Trip", BookingType: bookingType, AgentID: agent.ID, ScheduledAt: "2030-01-01T10:00:00Z",
-			Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayName: "Stay", RoomName: "Room"},
+			Details:    StayInput{CheckIn: "2030-01-02", CheckOut: "2030-01-03", RoomCount: 1, StayID: "stay-1", RoomID: "room-1"},
 			Passengers: []PassengerInput{{Name: "Synthetic", Gender: "MALE", Age: 30, PaxCategory: "indian", TouristType: "INDIA_SAARC_OCI", Nationality: "India", IDType: "PASSPORT"}},
 			PaxCount:   PaxCountsInput{Indian: &one, Foreigner: &zero, SeniorCitizen: &zero, Student: &zero, Children: &zero},
 		}

@@ -8,13 +8,14 @@
 	import { BookingEditor } from '#lib/components/bookings/booking-editor/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { bookingQueryKey, bookingsQueryKey, staffQueryKey } from '#lib/query.js';
+	import { bookingQueryKey, bookingsQueryKey, staffQueryKey, staysQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
 	import type {
 		BookingDetail,
 		BookingOptions,
 		BookingResponse,
 		BookingWrite,
+		CatalogList,
 		List,
 		StaffAccount
 	} from '#lib/types.js';
@@ -40,6 +41,11 @@
 	const optionsQuery = createQuery(() => ({
 		queryKey: ['booking-options'] as const,
 		queryFn: ({ signal }) => api.get<BookingOptions>('/api/v1/bookings/options', { signal }),
+		enabled: accountId !== ''
+	}));
+	const staysQuery = createQuery(() => ({
+		queryKey: staysQueryKey(accountId),
+		queryFn: ({ signal }) => api.get<CatalogList>('/api/v1/stays', { signal }),
 		enabled: accountId !== ''
 	}));
 
@@ -76,12 +82,13 @@
 		void detail.refetch();
 		void agentsQuery.refetch();
 		void optionsQuery.refetch();
+		void staysQuery.refetch();
 	}
 </script>
 
-{#if detail.isLoading || agentsQuery.isLoading || optionsQuery.isLoading}
+{#if detail.isLoading || agentsQuery.isLoading || optionsQuery.isLoading || staysQuery.isLoading}
 	<p class="text-sm text-muted-foreground">Loading…</p>
-{:else if detail.isError && !detail.data}
+{:else if (detail.isError && !detail.data) || (agentsQuery.isError && !agentsQuery.data) || (optionsQuery.isError && !optionsQuery.data) || (staysQuery.isError && !staysQuery.data)}
 	<Card.Root>
 		<Card.Content class="flex flex-col items-start gap-3">
 			<p class="text-sm text-muted-foreground">The booking could not be loaded.</p>
@@ -104,6 +111,7 @@
 			mode="edit"
 			initial={detail.data.booking}
 			agents={agentsQuery.data?.items ?? []}
+			stays={staysQuery.data?.items ?? []}
 			nationalities={optionsQuery.data?.nationalities ?? []}
 			draftKey={draftKey}
 			{detailHref}

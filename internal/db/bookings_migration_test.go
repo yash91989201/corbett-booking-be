@@ -69,9 +69,13 @@ func nullable(value string) any {
 
 func insertDetails(t *testing.T, database *sql.DB, bookingID string) {
 	t.Helper()
+	mustExec(t, database, `INSERT INTO booking_stays (id, name) VALUES ('fixture-stay', 'Fixture Stay')
+		ON CONFLICT (id) DO NOTHING`)
+	mustExec(t, database, `INSERT INTO booking_rooms (id, stay_id, name) VALUES ('fixture-room', 'fixture-stay', 'Fixture Room')
+		ON CONFLICT (id) DO NOTHING`)
 	mustExec(t, database, `INSERT INTO booking_details (
-			booking_id, check_in, check_out, room_count, stay_name, room_name
-		) VALUES ($1, '2026-12-10', '2026-12-12', 2, 'Corbett Stay', 'Room 2')`, bookingID)
+			booking_id, check_in, check_out, room_count, room_id
+		) VALUES ($1, '2026-12-10', '2026-12-12', 2, 'fixture-room')`, bookingID)
 }
 
 func insertPassenger(t *testing.T, database *sql.DB, id, bookingID string, position int) {
@@ -98,7 +102,7 @@ func TestBookingsMigrationCreatesSchema(t *testing.T) {
 		assertColumnExists(t, database, "bookings", column)
 	}
 	for _, column := range []string{
-		"booking_id", "check_in", "check_out", "room_count", "stay_name", "room_name",
+		"booking_id", "check_in", "check_out", "room_count", "room_id",
 	} {
 		assertColumnExists(t, database, "booking_details", column)
 	}
@@ -184,8 +188,9 @@ func TestBookingsMigrationConstraints(t *testing.T) {
 		{name: "invalid id type", query: `UPDATE booking_passengers SET id_type = 'DRIVING_LICENCE' WHERE id = 'constraint-passenger'`},
 		{name: "ciphertext without key", query: `UPDATE booking_passengers SET id_value_key_id = NULL WHERE id = 'constraint-passenger'`},
 		{name: "key without ciphertext", query: `UPDATE booking_passengers SET id_value_encrypted = NULL WHERE id = 'constraint-passenger'`},
-		{name: "unknown booking details", query: `INSERT INTO booking_details (booking_id, check_in, check_out, room_count, stay_name, room_name)
-			VALUES ('missing-booking', '2026-12-10', '2026-12-11', 1, 'S', 'R')`},
+		{name: "unknown booking details", query: `INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+			VALUES ('missing-booking', '2026-12-10', '2026-12-11', 1, 'fixture-room')`},
+		{name: "unknown room", query: `UPDATE booking_details SET room_id = 'missing-room' WHERE booking_id = 'constraint-booking'`},
 		{name: "unknown booking passenger", query: `INSERT INTO booking_passengers (id, booking_id, position, name, gender, age, pax_category, tourist_type, nationality, id_type)
 			VALUES ('missing-passenger', 'missing-booking', 1, 'A', 'MALE', 30, 'indian', 'INDIA_SAARC_OCI', 'India', 'PASSPORT')`},
 	}

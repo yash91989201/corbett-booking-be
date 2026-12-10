@@ -56,7 +56,8 @@
 		BookingWrite,
 		PaxCategory,
 		PassengerInput,
-		StaffAccount
+		StaffAccount,
+		Stay
 	} from '#lib/types.js';
 	import GuestsRooms from './guests-rooms.svelte';
 	import PassengerEditor, { blankPassenger, type PassengerRow } from './passenger-editor.svelte';
@@ -78,6 +79,7 @@
 		mode,
 		initial = null,
 		agents,
+		stays = [],
 		nationalities,
 		detailHref,
 		draftKey = null,
@@ -87,6 +89,7 @@
 		mode: 'create' | 'edit';
 		initial?: BookingDetail | null;
 		agents: StaffAccount[];
+		stays?: Stay[];
 		nationalities: string[];
 		detailHref: string | null;
 		draftKey?: string | null;
@@ -164,8 +167,8 @@
 		checkIn: string;
 		checkOut: string;
 		roomCount: string;
-		stayName: string;
-		roomName: string;
+		stayId: string;
+		roomId: string;
 		whatsapp: string;
 		paymentType: string;
 		accelerator: string;
@@ -219,10 +222,41 @@
 		};
 	}
 
+	// Old drafts stored stay/room names; resolve them against the catalog
+	// once, discarding names that no longer exist.
+	function resolveStayId(name: unknown): string {
+		if (typeof name !== 'string') return '';
+		const key = name.trim().toLowerCase();
+		if (key === '') return '';
+		return stays.find((stay) => stay.name.trim().toLowerCase() === key)?.id ?? '';
+	}
+
+	function resolveRoomId(stayIdValue: string, name: unknown): string {
+		if (typeof name !== 'string') return '';
+		const key = name.trim().toLowerCase();
+		if (key === '' || stayIdValue === '') return '';
+		const stay = stays.find((candidate) => candidate.id === stayIdValue);
+		return stay?.rooms.find((room) => room.name.trim().toLowerCase() === key)?.id ?? '';
+	}
+
+	function draftStayId(draft: DraftData, fallback: string): string {
+		if (typeof draft.stayId === 'string') return draft.stayId;
+		const legacy = (draft as DraftData & { stayName?: unknown }).stayName;
+		return typeof legacy === 'string' ? resolveStayId(legacy) : fallback;
+	}
+
+	function draftRoomId(draft: DraftData, stayIdValue: string, fallback: string): string {
+		if (typeof draft.roomId === 'string') return draft.roomId;
+		const legacy = (draft as DraftData & { roomName?: unknown }).roomName;
+		return typeof legacy === 'string' ? resolveRoomId(stayIdValue, legacy) : fallback;
+	}
+
 	function applyDraft(base: FormStart, draft: DraftData): FormStart {
 		const passengers = Array.isArray(draft.passengers)
 			? draft.passengers.slice(0, 6).map(draftPassenger)
 			: [];
+		const stayId = draftStayId(draft, base.stayId);
+		const roomId = draftRoomId(draft, stayId, base.roomId);
 		return {
 			name: stringOr(draft.name, base.name),
 			bookingType: stringOr(draft.bookingType, base.bookingType),
@@ -232,8 +266,8 @@
 			checkIn: stringOr(draft.checkIn, base.checkIn),
 			checkOut: stringOr(draft.checkOut, base.checkOut),
 			roomCount: stringOr(draft.roomCount, base.roomCount),
-			stayName: stringOr(draft.stayName, base.stayName),
-			roomName: stringOr(draft.roomName, base.roomName),
+			stayId,
+			roomId,
 			whatsapp: stringOr(draft.whatsapp, base.whatsapp),
 			paymentType: stringOr(draft.paymentType, base.paymentType),
 			accelerator: stringOr(draft.accelerator, base.accelerator),
@@ -261,8 +295,8 @@
 		checkIn: initial ? initial.details.check_in : todayInput,
 		checkOut: initial ? initial.details.check_out : tomorrowInput,
 		roomCount: String(initial?.details.room_count ?? 1),
-		stayName: initial?.details.stay_name ?? '',
-		roomName: initial?.details.room_name ?? '',
+		stayId: initial?.details.stay_id ?? '',
+		roomId: initial?.details.room_id ?? '',
 		whatsapp: initial?.settings.whatsapp_number ?? '',
 		paymentType: initial?.settings.payment_type ?? (mode === 'create' ? 'UPI' : ''),
 		accelerator:
@@ -320,8 +354,8 @@
 	let checkIn = $state(start.checkIn);
 	let checkOut = $state(start.checkOut);
 	let roomCount = $state(start.roomCount);
-	let stayName = $state(start.stayName);
-	let roomName = $state(start.roomName);
+	let stayId = $state(start.stayId);
+	let roomId = $state(start.roomId);
 	let whatsapp = $state(start.whatsapp);
 	let paymentType = $state(start.paymentType);
 	let accelerator = $state(start.accelerator);
@@ -426,8 +460,8 @@
 		check_in: checkIn,
 		check_out: checkOut,
 		room_count: roomCount,
-		stay_name: stayName,
-		room_name: roomName,
+		stay_id: stayId,
+		room_id: roomId,
 		passengers: passengers.map((row) => ({ ...row })),
 		settings: {
 			whatsapp_number: whatsapp,
@@ -498,6 +532,43 @@
 
 	const errorFor = (field: string): string | undefined => fieldErrors[field];
 	const agentOptions = $derived(agents.map((agent) => ({ value: agent.id, label: agent.name })));
+	const stayOptions = $derived(
+		stays.map((stay) => ({
+			value: stay.id,
+			label: stay.archived_at ? `${stay.name} (archived)` : stay.name,
+			disabled: stay.archived_at !== null && stay.id !== stayId
+		}))
+	);
+	const selectedStay = $derived(stays.find((stay) => stay.id === stayId) ?? null);
+	const roomOptions = $derived(
+		(selectedStay?.rooms ?? []).map((room) => ({
+			value: room.id,
+			label: room.archived_at ? `${room.name} (archived)` : room.name,
+			disabled: room.archived_at !== null && room.id !== roomId
+		}))
+	);
+	const selectedRoom = $derived(selectedStay?.rooms.find((room) => room.id === roomId) ?? null);
+	const stayDisplayName = $derived(
+		selectedStay?.name ??
+			(stayId !== '' && stayId === serverStart.stayId ? (initial?.details.stay_name ?? '') : '')
+	);
+	const roomDisplayName = $derived(
+		selectedRoom?.name ??
+			(roomId !== '' && roomId === serverStart.roomId ? (initial?.details.room_name ?? '') : '')
+	);
+
+	function selectStay(nextId: string): void {
+		const rooms = stays.find((stay) => stay.id === nextId)?.rooms ?? [];
+		if (roomId !== '' && !rooms.some((room) => room.id === roomId)) {
+			roomId = '';
+		}
+		clearErrorAt('stay_id');
+		clearErrorAt('room_id');
+	}
+
+	function selectRoom(): void {
+		clearErrorAt('room_id');
+	}
 
 	function removeAt(index: number): void {
 		if (passengers.length <= 1) return;
@@ -595,7 +666,7 @@
 		[bookingType !== '', name.trim() !== '', agentId !== '', scheduledDate !== '', scheduledTime !== ''].filter(
 			Boolean
 		).length / 5,
-		[checkIn !== '', checkOut !== '', roomCount !== '', stayName.trim() !== '', roomName.trim() !== ''].filter(
+		[checkIn !== '', checkOut !== '', roomCount !== '', stayId !== '', roomId !== ''].filter(
 			Boolean
 		).length / 5,
 		passengers.length === 0
@@ -631,7 +702,7 @@
 		['booking_type', 'name', 'agent_id', 'scheduled_at'].some((field) => fieldErrors[field] !== undefined)
 	);
 	const stayError = $derived(
-		['check_in', 'check_out', 'room_count', 'stay_name', 'room_name'].some(
+		['check_in', 'check_out', 'room_count', 'stay_id', 'room_id'].some(
 			(field) => fieldErrors[field] !== undefined
 		)
 	);
@@ -708,8 +779,8 @@
 			checkIn,
 			checkOut,
 			roomCount,
-			stayName,
-			roomName,
+			stayId,
+			roomId,
 			whatsapp,
 			paymentType,
 			accelerator,
@@ -824,7 +895,7 @@
 	function stepForField(key: string): number {
 		if (key.startsWith('passengers') || key.startsWith('pax_count.')) return 2;
 		if (key.startsWith('settings.')) return 3;
-		if (['check_in', 'check_out', 'room_count', 'stay_name', 'room_name'].includes(key)) return 1;
+		if (['check_in', 'check_out', 'room_count', 'stay_id', 'room_id'].includes(key)) return 1;
 		return 0;
 	}
 
@@ -896,8 +967,8 @@
 			checkIn = todayInput;
 			checkOut = tomorrowInput;
 			roomCount = '1';
-			stayName = '';
-			roomName = '';
+			stayId = '';
+			roomId = '';
 			passengers = [typedPassenger('indian')];
 			currentPassenger = 0;
 			clearStepErrors(2);
@@ -963,8 +1034,8 @@
 		checkIn = detail.details.check_in;
 		checkOut = detail.details.check_out;
 		roomCount = String(detail.details.room_count);
-		stayName = detail.details.stay_name;
-		roomName = detail.details.room_name;
+		stayId = detail.details.stay_id;
+		roomId = detail.details.room_id;
 		setWhatsapp(detail.settings.whatsapp_number ?? '');
 		paymentType = detail.settings.payment_type ?? '';
 		accelerator =
@@ -1028,8 +1099,8 @@
 			check_in: checkIn,
 			check_out: checkOut,
 			room_count: Number(roomCount),
-			stay_name: stayName,
-			room_name: roomName
+			stay_id: stayId,
+			room_id: roomId
 		},
 		pax_count: { ...paxCounts },
 		passengers: roster
@@ -1162,8 +1233,8 @@
 		checkIn = source.checkIn;
 		checkOut = source.checkOut;
 		roomCount = source.roomCount;
-		stayName = source.stayName;
-		roomName = source.roomName;
+		stayId = source.stayId;
+		roomId = source.roomId;
 		setWhatsapp(source.whatsapp);
 		paymentType = source.paymentType;
 		accelerator = source.accelerator;
@@ -1481,49 +1552,39 @@
 				/>
 			</Field.Field>
 
-			<Field.Field
+			<FormCombobox
 				class="sm:col-span-1 md:col-span-4"
-				data-invalid={errorFor('stay_name') ? 'true' : undefined}
-			>
-				<Field.Label for="booking-stay-name">Stay name</Field.Label>
-				<Input
-					id="booking-stay-name"
-					name="stay_name"
-					value={stayName}
-					oninput={(event) => (stayName = event.currentTarget.value)}
-					autocomplete="off"
-					required
-					disabled={submitting}
-					aria-invalid={errorFor('stay_name') ? 'true' : undefined}
-					aria-describedby={errorFor('stay_name') ? 'booking-stay-name-error' : undefined}
-				/>
-				<Field.Error
-					id="booking-stay-name-error"
-					errors={errorFor('stay_name') ? [{ message: errorFor('stay_name') }] : []}
-				/>
-			</Field.Field>
+				id="booking-stay"
+				name="stay_id"
+				label="Stay"
+				options={stayOptions}
+				bind:value={stayId}
+				onSelect={selectStay}
+				placeholder="Select stay"
+				searchPlaceholder="Search stays…"
+				emptyText="No stay found."
+				disabled={submitting}
+				required
+				invalid={errorFor('stay_id') !== undefined}
+				errors={[{ message: errorFor('stay_id') }]}
+			/>
 
-			<Field.Field
+			<FormCombobox
 				class="sm:col-span-1 md:col-span-2"
-				data-invalid={errorFor('room_name') ? 'true' : undefined}
-			>
-				<Field.Label for="booking-room-name">Room name</Field.Label>
-				<Input
-					id="booking-room-name"
-					name="room_name"
-					value={roomName}
-					oninput={(event) => (roomName = event.currentTarget.value)}
-					autocomplete="off"
-					required
-					disabled={submitting}
-					aria-invalid={errorFor('room_name') ? 'true' : undefined}
-					aria-describedby={errorFor('room_name') ? 'booking-room-name-error' : undefined}
-				/>
-				<Field.Error
-					id="booking-room-name-error"
-					errors={errorFor('room_name') ? [{ message: errorFor('room_name') }] : []}
-				/>
-			</Field.Field>
+				id="booking-room"
+				name="room_id"
+				label="Room"
+				options={roomOptions}
+				bind:value={roomId}
+				onSelect={selectRoom}
+				placeholder={stayId === '' ? 'Select a stay first' : 'Select room'}
+				searchPlaceholder="Search rooms…"
+				emptyText={stayId === '' ? 'Select a stay first.' : 'No room found.'}
+				disabled={submitting || stayId === ''}
+				required
+				invalid={errorFor('room_id') !== undefined}
+				errors={[{ message: errorFor('room_id') }]}
+			/>
 				</div>
 					{/if}
 
@@ -1955,9 +2016,9 @@
 									</div>
 									<p class="mt-1 text-sm text-muted-foreground">
 										{roomCount}
-										{roomCount === '1' ? 'room' : 'rooms'} · {stayName.trim() === ''
-											? 'No stay name'
-											: stayName} · {roomName.trim() === '' ? 'No room name' : roomName}
+										{roomCount === '1' ? 'room' : 'rooms'} · {stayDisplayName === ''
+											? 'No stay selected'
+											: stayDisplayName} · {roomDisplayName === '' ? 'No room selected' : roomDisplayName}
 									</p>
 								</section>
 

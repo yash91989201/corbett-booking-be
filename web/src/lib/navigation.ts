@@ -1,3 +1,4 @@
+import BedDoubleIcon from '@lucide/svelte/icons/bed-double';
 import ShieldIcon from '@lucide/svelte/icons/shield';
 import TicketIcon from '@lucide/svelte/icons/ticket';
 import UserIcon from '@lucide/svelte/icons/user';
@@ -24,7 +25,8 @@ export function navItems(role: StaffRole | '' | null | undefined): NavItem[] {
 		case 'admin':
 			return [
 				{ href: '/console', label: 'Agents', Icon: UsersIcon },
-				{ href: '/console/bookings', label: 'Bookings', Icon: TicketIcon }
+				{ href: '/console/bookings', label: 'Bookings', Icon: TicketIcon },
+				{ href: '/console/stays', label: 'Stays', Icon: BedDoubleIcon }
 			];
 		case 'agent':
 			return [

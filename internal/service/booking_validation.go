@@ -65,8 +65,8 @@ type StayInput struct {
 	CheckIn   string `json:"check_in"`
 	CheckOut  string `json:"check_out"`
 	RoomCount int    `json:"room_count"`
-	StayName  string `json:"stay_name"`
-	RoomName  string `json:"room_name"`
+	StayID    string `json:"stay_id"`
+	RoomID    string `json:"room_id"`
 }
 
 type SettingsInput struct {
@@ -151,17 +151,17 @@ func ValidateStay(input StayInput) (model.BookingDetails, BookingFieldErrors) {
 	if input.RoomCount < 1 || input.RoomCount > 3 {
 		errs["room_count"] = "room_count must be between 1 and 3"
 	}
-	stayName := strings.TrimSpace(input.StayName)
-	if stayName == "" {
-		errs["stay_name"] = "stay_name is required"
-	} else if len([]rune(stayName)) > 200 {
-		errs["stay_name"] = "stay_name must be at most 200 characters"
+	stayID := strings.TrimSpace(input.StayID)
+	if stayID == "" {
+		errs["stay_id"] = "stay_id is required"
+	} else if len([]rune(stayID)) > 200 {
+		errs["stay_id"] = "stay_id must be at most 200 characters"
 	}
-	roomName := strings.TrimSpace(input.RoomName)
-	if roomName == "" {
-		errs["room_name"] = "room_name is required"
-	} else if len([]rune(roomName)) > 200 {
-		errs["room_name"] = "room_name must be at most 200 characters"
+	roomID := strings.TrimSpace(input.RoomID)
+	if roomID == "" {
+		errs["room_id"] = "room_id is required"
+	} else if len([]rune(roomID)) > 200 {
+		errs["room_id"] = "room_id must be at most 200 characters"
 	}
 	if len(errs) > 0 {
 		return model.BookingDetails{}, errs
@@ -169,8 +169,8 @@ func ValidateStay(input StayInput) (model.BookingDetails, BookingFieldErrors) {
 	out.CheckIn = checkIn
 	out.CheckOut = checkOut
 	out.RoomCount = input.RoomCount
-	out.StayName = stayName
-	out.RoomName = roomName
+	out.StayID = stayID
+	out.RoomID = roomID
 	return out, nil
 }
 

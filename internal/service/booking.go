@@ -546,11 +546,8 @@ func (s *BookingService) updateChanges(bookingID string, current *model.Booking,
 		if next.RoomCount != details.RoomCount {
 			add("details.room_count", "update")
 		}
-		if next.StayName != details.StayName {
-			add("details.stay_name", "update")
-		}
-		if next.RoomName != details.RoomName {
-			add("details.room_name", "update")
+		if next.RoomID != details.RoomID {
+			add("details.room_id", "update")
 		}
 	}
 	if patch.Passengers != nil {

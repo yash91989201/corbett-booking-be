@@ -47,7 +47,7 @@ func TestBookingTypeMigrationColumnAndLegacyRow(t *testing.T) {
 }
 
 func TestBookingTypeMigrationRollbackKeepsBookings(t *testing.T) {
-	database := openMigratedDatabase(t, 0)
+	database := openMigratedDatabase(t, 10)
 	seedBookingUsers(t, database)
 	insertBooking(t, database, "rollback-type-booking", "mig-agent")
 	mustExec(t, database, `UPDATE bookings SET booking_type = 'indian' WHERE id = 'rollback-type-booking'`)

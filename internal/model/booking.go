@@ -92,8 +92,14 @@ type BookingDetails struct {
 	CheckIn   time.Time `db:"check_in" json:"check_in"`
 	CheckOut  time.Time `db:"check_out" json:"check_out"`
 	RoomCount int       `db:"room_count" json:"room_count"`
-	StayName  string    `db:"stay_name" json:"stay_name"`
-	RoomName  string    `db:"room_name" json:"room_name"`
+	// RoomID is the persisted selection; the stay and labels are derived from
+	// its parent room row.
+	RoomID       string `db:"room_id" json:"room_id"`
+	StayID       string `db:"stay_id" json:"stay_id"`
+	StayName     string `db:"stay_name" json:"stay_name"`
+	RoomName     string `db:"room_name" json:"room_name"`
+	StayArchived bool   `db:"stay_archived" json:"stay_archived"`
+	RoomArchived bool   `db:"room_archived" json:"room_archived"`
 }
 
 type BookingPassenger struct {

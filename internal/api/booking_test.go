@@ -22,7 +22,7 @@ type createdBookingResult struct {
 }
 
 func bookingBody(agentID string) string {
-	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_name":"Stay","room_name":"Room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"1234"}]}`, agentID)
+	return fmt.Sprintf(`{"name":"Trip","booking_type":"indian","agent_id":%q,"scheduled_at":"2030-01-01T10:00:00Z","settings":{},"details":{"check_in":"2030-01-02","check_out":"2030-01-03","room_count":1,"stay_id":"fixture-stay","room_id":"fixture-room"},"pax_count":{"indian":1,"foreigner":0,"senior_citizen":0,"student":0,"children":0},"passengers":[{"position":1,"name":"Test Person","gender":"MALE","age":30,"pax_category":"indian","tourist_type":"INDIA_SAARC_OCI","nationality":"India","id_type":"AADHAAR","id_value":"1234"}]}`, agentID)
 }
 
 func createBooking(t *testing.T, e *apiEnvironment, cookie, agentID string) createdBookingResult {
@@ -405,8 +405,8 @@ func TestBookingHTTPBookingType(t *testing.T) {
 		VALUES ('legacy-type-booking', 'Legacy', $1, $2, '2030-01-01T10:00:00Z')`, agent.ID, admin.ID); err != nil {
 		t.Fatalf("insert legacy booking: %v", err)
 	}
-	if _, err := e.database.Exec(`INSERT INTO booking_details (booking_id, check_in, check_out, room_count, stay_name, room_name)
-		VALUES ('legacy-type-booking', '2030-01-02', '2030-01-03', 1, 'Stay', 'Room')`); err != nil {
+	if _, err := e.database.Exec(`INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+		VALUES ('legacy-type-booking', '2030-01-02', '2030-01-03', 1, 'fixture-room')`); err != nil {
 		t.Fatalf("insert legacy details: %v", err)
 	}
 	legacyPath := "/api/v1/bookings/legacy-type-booking"

@@ -70,7 +70,9 @@ func TestBookingDocumentsMigrationUpgradesExistingBookings(t *testing.T) {
 	database := openMigratedDatabase(t, 5)
 	seedBookingUsers(t, database)
 	insertBooking(t, database, "existing-booking", "mig-agent")
-	insertDetails(t, database, "existing-booking")
+	// Schema 5 still stores free-text labels; migration 011 backfills them.
+	mustExec(t, database, `INSERT INTO booking_details (booking_id, check_in, check_out, room_count, stay_name, room_name)
+		VALUES ('existing-booking', '2026-12-10', '2026-12-12', 2, 'Corbett Stay', 'Room 2')`)
 	insertPassenger(t, database, "existing-passenger", "existing-booking", 1)
 
 	if err := RunMigrations(database); err != nil {

@@ -49,8 +49,8 @@ func newBooking(id string, agentID *string, adminID string, scheduledAt time.Tim
 		CheckIn:   time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC),
 		CheckOut:  time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC),
 		RoomCount: 2,
-		StayName:  "Corbett Stay",
-		RoomName:  "Room 2",
+		RoomID:    "fixture-room",
+		StayID:    "fixture-stay",
 	}
 	passengers := []model.BookingPassenger{
 		{
@@ -174,7 +174,7 @@ func TestBookingRepositoryUpdatePreservesIdentityAndRevision(t *testing.T) {
 		BookingID: "update-booking",
 		CheckIn:   time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC),
 		CheckOut:  time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC),
-		RoomCount: 3, StayName: "New Stay", RoomName: "Room 9",
+		RoomCount: 3, RoomID: "fixture-room", StayID: "fixture-stay",
 	}
 	foreigner := model.BookingTypeForeigner
 	booking, gotDetails, gotPassengers, err := repo.Update("update-booking", repository.BookingPatch{
@@ -190,7 +190,7 @@ func TestBookingRepositoryUpdatePreservesIdentityAndRevision(t *testing.T) {
 	if booking.BookingType == nil || *booking.BookingType != model.BookingTypeForeigner {
 		t.Fatalf("updated booking type = %#v, want foreigner", booking.BookingType)
 	}
-	if gotDetails.RoomCount != 3 || gotDetails.StayName != "New Stay" {
+	if gotDetails.RoomCount != 3 || gotDetails.StayName != "Fixture Stay" {
 		t.Fatalf("details = %#v", gotDetails)
 	}
 	if len(gotPassengers) != 1 || gotPassengers[0].IDValueEncrypted == nil || *gotPassengers[0].IDValueEncrypted != encrypted {

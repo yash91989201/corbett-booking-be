@@ -28,3 +28,8 @@ export function bookingsQueryKey(role: 'admin' | 'agent', accountId: string) {
 export function bookingQueryKey(role: 'admin' | 'agent', accountId: string, id: string) {
 	return ['booking', role, accountId, id] as const;
 }
+
+// Stay catalog is admin-only; scope by account like other staff-scoped lists.
+export function staysQueryKey(accountId: string) {
+	return ['stays', accountId] as const;
+}

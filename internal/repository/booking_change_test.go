@@ -24,8 +24,8 @@ func TestBookingChangePruneRemovesOnlyExpiredHistory(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO bookings (id, name, agent_id, created_by_admin_id, status, scheduled_at, settings, config_revision)
 			VALUES ('retain-booking', 'Trip', NULL, 'retain-admin', 'CREATED', now(), '{}', 1)`,
-		`INSERT INTO booking_details (booking_id, check_in, check_out, room_count, stay_name, room_name)
-			VALUES ('retain-booking', '2030-01-02', '2030-01-03', 1, 'Stay', 'Room')`,
+		`INSERT INTO booking_details (booking_id, check_in, check_out, room_count, room_id)
+			VALUES ('retain-booking', '2030-01-02', '2030-01-03', 1, 'fixture-room')`,
 		`INSERT INTO booking_passengers (id, booking_id, position, name, gender, age, pax_category, tourist_type, nationality, id_type)
 			VALUES ('retain-passenger', 'retain-booking', 1, 'Person', 'MALE', 30, 'indian', 'INDIA_SAARC_OCI', 'India', 'AADHAAR')`,
 		`INSERT INTO booking_documents (id, passenger_id, side, media_type, size, state)

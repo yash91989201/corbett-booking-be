@@ -1,15 +1,11 @@
 import { z } from 'zod';
 import { LOCAL_DATE_PATTERN } from '../constants/validation.js';
 import type { BookingSchemaContext } from './types.js';
-import { maxText, requiredText } from './validation.js';
+import { requiredText } from './validation.js';
 
 export function createStaySchemas(context: BookingSchemaContext) {
-	const stayName = requiredText('Enter the stay name.').pipe(
-		maxText('Use 200 characters or fewer.')
-	);
-	const roomName = requiredText('Enter the room name.').pipe(
-		maxText('Use 200 characters or fewer.')
-	);
+	const stayId = requiredText('Select a stay.');
+	const roomId = requiredText('Select a room.');
 
 	const checkIn = z
 		.string()
@@ -29,8 +25,8 @@ export function createStaySchemas(context: BookingSchemaContext) {
 		check_in: checkIn,
 		check_out: checkOut,
 		room_count: roomCount,
-		stay_name: stayName,
-		room_name: roomName
+		stay_id: stayId,
+		room_id: roomId
 	};
 
 	const refineStay = (
@@ -100,8 +96,8 @@ export function createStaySchemas(context: BookingSchemaContext) {
 		check_in: requiredText('Select a check-in date.'),
 		check_out: requiredText('Select a check-out date.'),
 		room_count: requiredText('Select the number of rooms.'),
-		stay_name: requiredText('Enter the stay name.'),
-		room_name: requiredText('Enter the room name.')
+		stay_id: requiredText('Select a stay.'),
+		room_id: requiredText('Select a room.')
 	});
 
 	return { refineStay, stayGate, stayShape, stayStep };

@@ -73,6 +73,7 @@ func newAPIEnvironment(t *testing.T) *apiEnvironment {
 		Account: api.NewAccountHandler(auth, users, accountService),
 		Staff:   api.NewStaffHandler(accountService),
 		Booking: api.NewBookingHandler(bookings),
+		Catalog: api.NewCatalogHandler(service.NewCatalogService(repository.NewCatalogRepository(database))),
 	}
 	routeMiddleware := api.Middleware{
 		RequireAuth:   middleware.RequireAuthAPI,

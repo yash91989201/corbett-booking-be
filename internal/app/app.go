@@ -21,6 +21,7 @@ type App struct {
 	UserService    *service.UserService
 	AccountService *service.AccountService
 	BookingService *service.BookingService
+	CatalogService *service.CatalogService
 	cleanupCancel  context.CancelFunc
 }
 
@@ -66,6 +67,7 @@ func New(cfg *config.Config) (*App, error) {
 		UserService:    service.NewUserService(users),
 		AccountService: service.NewAccountService(accounts, users, adminEvents, auth),
 		BookingService: bookings,
+		CatalogService: service.NewCatalogService(repository.NewCatalogRepository(database)),
 		cleanupCancel:  cleanupCancel,
 	}
 	initialized = true

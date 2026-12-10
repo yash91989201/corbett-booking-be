@@ -23,6 +23,7 @@ type Handlers struct {
 	Account *AccountHandler
 	Staff   *StaffHandler
 	Booking *BookingHandler
+	Catalog *CatalogHandler
 }
 
 // Middleware are the route middleware from internal/middleware. They are
@@ -56,6 +57,13 @@ func Routes(h Handlers, m Middleware) []Route {
 		{"PATCH /api/v1/agents/{id}", m.RequireAuth(h.Staff.Update(model.RoleAgent))},
 		{"DELETE /api/v1/agents/{id}", m.RequireAuth(h.Staff.Delete(model.RoleAgent))},
 		{"POST /api/v1/agents/{id}/temporary-password", m.RequireAuth(h.Staff.IssueTemporaryPassword(model.RoleAgent))},
+		{"GET /api/v1/stays", m.RequireAuth(h.Catalog.List)},
+		{"POST /api/v1/stays", m.RequireAuth(h.Catalog.CreateStay)},
+		{"PATCH /api/v1/stays/{id}", m.RequireAuth(h.Catalog.RenameStay)},
+		{"POST /api/v1/stays/{id}/archive", m.RequireAuth(h.Catalog.ArchiveStay)},
+		{"POST /api/v1/stays/{id}/rooms", m.RequireAuth(h.Catalog.CreateRoom)},
+		{"PATCH /api/v1/stays/{id}/rooms/{roomId}", m.RequireAuth(h.Catalog.RenameRoom)},
+		{"POST /api/v1/stays/{id}/rooms/{roomId}/archive", m.RequireAuth(h.Catalog.ArchiveRoom)},
 		{"GET /api/v1/bookings", m.RequireAuth(h.Booking.List)},
 		{"POST /api/v1/bookings", m.RequireAuth(h.Booking.Create)},
 		{"GET /api/v1/bookings/options", m.RequireAuth(h.Booking.Options)},

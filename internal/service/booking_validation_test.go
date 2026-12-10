@@ -59,15 +59,15 @@ func TestValidateBookingName(t *testing.T) {
 }
 
 func TestValidateStayDates(t *testing.T) {
-	ok := StayInput{CheckIn: "2026-12-10", CheckOut: "2026-12-11", RoomCount: 1, StayName: " Stay ", RoomName: "Room"}
+	ok := StayInput{CheckIn: "2026-12-10", CheckOut: "2026-12-11", RoomCount: 1, StayID: " stay-1 ", RoomID: "room-1"}
 	if _, errs := ValidateStay(ok); len(errs) != 0 {
 		t.Fatalf("unexpected: %v", errs)
 	}
-	eq := StayInput{CheckIn: "2026-12-10", CheckOut: "2026-12-10", RoomCount: 1, StayName: "S", RoomName: "R"}
+	eq := StayInput{CheckIn: "2026-12-10", CheckOut: "2026-12-10", RoomCount: 1, StayID: "s1", RoomID: "r1"}
 	if _, errs := ValidateStay(eq); errs["check_out"] == "" {
 		t.Fatalf("equal dates must fail: %v", errs)
 	}
-	back := StayInput{CheckIn: "2026-12-11", CheckOut: "2026-12-10", RoomCount: 1, StayName: "S", RoomName: "R"}
+	back := StayInput{CheckIn: "2026-12-11", CheckOut: "2026-12-10", RoomCount: 1, StayID: "s1", RoomID: "r1"}
 	if _, errs := ValidateStay(back); errs["check_out"] == "" {
 		t.Fatalf("order must fail: %v", errs)
 	}
