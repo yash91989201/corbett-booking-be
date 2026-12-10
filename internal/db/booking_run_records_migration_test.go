@@ -78,7 +78,7 @@ func TestBookingRunRecordsMigrationSchema(t *testing.T) {
 }
 
 func TestBookingRunRecordsMigrationRollback(t *testing.T) {
-	database := openMigratedDatabase(t, 0)
+	database := openMigratedDatabase(t, 8)
 	insertBooking(t, database, "rollback-booking", "")
 	mustExec(t, database, `UPDATE bookings SET status = 'PERMIT' WHERE id = 'rollback-booking'`)
 	mustExec(t, database, `INSERT INTO booking_results (booking_id, redirect_url, permit_pdf_url, amount_paise)

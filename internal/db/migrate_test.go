@@ -28,7 +28,7 @@ func TestMigrationsCreateSelectedSchema(t *testing.T) {
 		"users": true, "tokens": false, "sessions": true,
 		"subscriptions": false, "admin_audit_events": true,
 		"profiles": false,
-		"files":    true, "newsletter_subscribers": false,
+		"files":    false, "newsletter_subscribers": false,
 		"workspaces": false, "workspace_members": false, "workspace_invitations": false, "workspace_audit_events": false, "api_tokens": false,
 		"goals": false, "goal_entries": false,
 		"bookings": true, "booking_details": true, "booking_passengers": true,
@@ -101,8 +101,11 @@ func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 	defer configured.DB.Close()
-	if err := RunMigrations(configured.DB); err != nil {
-		t.Fatalf("run migrations: %v", err)
+	if err := setupGoose(); err != nil {
+		t.Fatalf("setup migrations: %v", err)
+	}
+	if err := goose.UpTo(configured.DB, ".", 8); err != nil {
+		t.Fatalf("migrate through run records: %v", err)
 	}
 	if _, err := configured.DB.Exec(`INSERT INTO users (id, email, name) VALUES ('existing-user', 'existing@example.com', 'Existing')`); err != nil {
 		t.Fatalf("insert existing user: %v", err)
@@ -134,6 +137,15 @@ func TestStaffMigrationRollbackKeepsExistingAccounts(t *testing.T) {
 	if email != "existing@example.com" {
 		t.Fatalf("existing email = %q", email)
 	}
+}
+
+func TestDropFilesMigrationRollback(t *testing.T) {
+	database := openMigratedDatabase(t, 9)
+	assertTableExists(t, database, "files", false)
+	if err := MigrateDown(database); err != nil {
+		t.Fatalf("roll back files migration: %v", err)
+	}
+	assertTableExists(t, database, "files", true)
 }
 
 func TestWorkspaceRemovalPreservesExistingStaffData(t *testing.T) {

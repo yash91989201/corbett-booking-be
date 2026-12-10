@@ -241,7 +241,7 @@ func TestBookingsMigrationStaffDeletionAndCascades(t *testing.T) {
 }
 
 func TestBookingsMigrationRollback(t *testing.T) {
-	database := openMigratedDatabase(t, 0)
+	database := openMigratedDatabase(t, 8)
 	if err := MigrateDown(database); err != nil {
 		t.Fatalf("roll back run records migration: %v", err)
 	}

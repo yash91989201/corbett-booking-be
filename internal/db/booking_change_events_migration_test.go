@@ -94,7 +94,7 @@ func TestBookingChangeEventsMigrationActorRetention(t *testing.T) {
 }
 
 func TestBookingChangeEventsMigrationRollback(t *testing.T) {
-	database := openMigratedDatabase(t, 0)
+	database := openMigratedDatabase(t, 8)
 	if err := MigrateDown(database); err != nil {
 		t.Fatalf("roll back run records migration: %v", err)
 	}
