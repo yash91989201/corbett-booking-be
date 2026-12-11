@@ -77,8 +77,11 @@ func TestBookingTimingLeadsMigrationRollbackRestoresTriggers(t *testing.T) {
 	if err := RunMigrations(database); err != nil {
 		t.Fatalf("apply timing leads migration: %v", err)
 	}
-	if err := MigrateDown(database); err != nil {
-		t.Fatalf("roll back timing leads migration: %v", err)
+	// Roll back the agent-runs migration too before checking the restore.
+	for i := 0; i < 2; i++ {
+		if err := MigrateDown(database); err != nil {
+			t.Fatalf("roll back newer migration %d: %v", i+1, err)
+		}
 	}
 
 	assertTableExists(t, database, "booking_legacy_triggers", false)

@@ -11,6 +11,7 @@ type BookingStatus string
 
 const (
 	BookingStatusCreated       BookingStatus = "CREATED"
+	BookingStatusReady         BookingStatus = "READY"
 	BookingStatusStarted       BookingStatus = "STARTED"
 	BookingStatusBooking       BookingStatus = "BOOKING"
 	BookingStatusFailed        BookingStatus = "FAILED"

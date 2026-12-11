@@ -237,3 +237,27 @@ func TestBookingRunDryRunGate(t *testing.T) {
 		t.Fatalf("completed test = %s, result = %#v", runs.status, runs.result)
 	}
 }
+
+func (f *runFixture) Ready(string, string, string, int64, time.Time, time.Duration, bool) (*model.BookingRunAttempt, error) {
+	return nil, errors.New("agent run repository is not configured in this fixture")
+}
+
+func (f *runFixture) ReleaseReadiness(string, string, string, int64) error {
+	return errors.New("agent run repository is not configured in this fixture")
+}
+
+func (f *runFixture) Start(string, string, string, int64, time.Time, bool) (*model.BookingRunAttempt, model.BookingStatus, error) {
+	return nil, "", errors.New("agent run repository is not configured in this fixture")
+}
+
+func (f *runFixture) Progress(string, string, string, int64, bool) error {
+	return errors.New("agent run repository is not configured in this fixture")
+}
+
+func (f *runFixture) Report(string, string, string, string, int64, model.BookingStatus, *model.BookingResult, string, []model.BookingRunLog, bool) (*model.BookingRunAttempt, *model.BookingResult, error) {
+	return nil, nil, errors.New("agent run repository is not configured in this fixture")
+}
+
+func (f *runFixture) CleanupReadiness(time.Time) (int, error) {
+	return 0, nil
+}

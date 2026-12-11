@@ -19,6 +19,17 @@ func TestBookingRunTransitionsAndAtomicResult(t *testing.T) {
 	scheduled := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
 	mustCreateBooking(t, bookings, "run-booking", &agent.ID, admin.ID, scheduled)
 	mustCreateBooking(t, bookings, "unassigned-booking", nil, admin.ID, scheduled)
+	mustCreateBooking(t, bookings, "ready-booking", &agent.ID, admin.ID, scheduled)
+	if _, err := database.Exec(`UPDATE bookings SET status = 'READY' WHERE id = 'ready-booking'`); err != nil {
+		t.Fatalf("seed READY booking: %v", err)
+	}
+	if err := runs.Transition("ready-booking", model.BookingStatusBooking, true); !errors.Is(err, repository.ErrBookingInvalidStatus) {
+		t.Fatalf("READY to BOOKING error = %v", err)
+	}
+	// Existing internal producers may still start a ready booking.
+	if err := runs.Transition("ready-booking", model.BookingStatusStarted, true); err != nil {
+		t.Fatalf("READY to STARTED error = %v", err)
+	}
 
 	if err := runs.Transition("run-booking", model.BookingStatusBooking, true); !errors.Is(err, repository.ErrBookingInvalidStatus) {
 		t.Fatalf("CREATED to BOOKING error = %v", err)

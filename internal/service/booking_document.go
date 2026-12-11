@@ -275,10 +275,10 @@ func (s *BookingService) CleanupDocuments(limit int) error {
 	return nil
 }
 
-// StartCleanup retries document cleanup and expired change history on a fixed
-// interval until ctx is cancelled.
+// StartCleanup retries document cleanup, expired change history and
+// abandoned readiness on a fixed interval until ctx is cancelled.
 func (s *BookingService) StartCleanup(ctx context.Context, interval time.Duration) {
-	if (s.documents == nil || s.storage == nil) && s.changes == nil {
+	if (s.documents == nil || s.storage == nil) && s.changes == nil && s.runs == nil {
 		return
 	}
 	if interval <= 0 {
@@ -302,6 +302,7 @@ func (s *BookingService) StartCleanup(ctx context.Context, interval time.Duratio
 func (s *BookingService) cleanup() {
 	_ = s.CleanupDocuments(100)
 	_ = s.CleanupChangeHistory(1000)
+	_, _ = s.CleanupRunReadiness()
 }
 
 func (s *BookingService) discardDocument(document *model.BookingDocument) {

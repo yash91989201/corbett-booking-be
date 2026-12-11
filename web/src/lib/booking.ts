@@ -12,6 +12,7 @@ import type {
 
 export const bookingStatusLabels: Record<BookingStatus, string> = {
 	CREATED: 'Created',
+	READY: 'Ready',
 	STARTED: 'Started',
 	BOOKING: 'Booking',
 	FAILED: 'Failed',

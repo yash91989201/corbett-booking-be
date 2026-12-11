@@ -52,7 +52,7 @@ export interface StaffAccountAnswer {
 	account: StaffAccount;
 }
 
-export type BookingStatus = 'CREATED' | 'STARTED' | 'BOOKING' | 'FAILED' | 'PERMIT' | 'TEST_COMPLETED';
+export type BookingStatus = 'CREATED' | 'READY' | 'STARTED' | 'BOOKING' | 'FAILED' | 'PERMIT' | 'TEST_COMPLETED';
 export type BookingKind = 'REAL' | 'TEST';
 export type BookingType = 'indian' | 'foreigner';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHERS';

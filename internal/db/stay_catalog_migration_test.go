@@ -101,12 +101,11 @@ func TestStayRoomCatalogMigrationRollbackRestoresLabels(t *testing.T) {
 	if err := RunMigrations(database); err != nil {
 		t.Fatalf("apply stay catalog migration: %v", err)
 	}
-	// Roll back the newer test-runs migration before the catalog migration.
-	if err := MigrateDown(database); err != nil {
-		t.Fatalf("roll back test runs migration: %v", err)
-	}
-	if err := MigrateDown(database); err != nil {
-		t.Fatalf("roll back stay catalog migration: %v", err)
+	// Roll back every newer migration before the catalog migration.
+	for i := 0; i < 4; i++ {
+		if err := MigrateDown(database); err != nil {
+			t.Fatalf("roll back newer migration %d: %v", i+1, err)
+		}
 	}
 
 	var stayName, roomName string

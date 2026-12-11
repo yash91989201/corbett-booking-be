@@ -1530,18 +1530,18 @@
       <Alert.Title>
         {conflict.kind === "stale"
           ? "The booking changed"
-          : "The booking already started"}
+          : "The booking is no longer editable"}
       </Alert.Title>
       <Alert.Description>
         {conflict.message}
         {#if conflict.kind === "stale"}
           Your entered values are kept. Reload to edit the latest version.
         {:else}
-          Only CREATED bookings can be edited.
+          Only CREATED bookings can be edited. Reload to see its current status.
         {/if}
       </Alert.Description>
       <div class="mt-3 flex flex-wrap gap-2">
-        {#if conflict.kind === "stale" && onReload}
+        {#if onReload}
           <Button type="button" variant="outline" size="sm" onclick={reload}>
             Reload booking
           </Button>

@@ -1186,7 +1186,7 @@ paths:
       tags: [Bookings]
       operationId: listBookingLogs
       summary: List booking run logs
-      description: Admin or currently assigned agent. Oldest-first append-only automation steps, separate from booking detail and change history. Log entries carry no identity, credential or payment values. Writes are internal and have no HTTP route.
+      description: Admin or currently assigned agent. Oldest-first append-only automation steps, separate from booking detail and change history. Log entries carry no identity, credential or payment values; accepted agent reports append them.
       parameters:
         - name: limit
           in: query
@@ -1218,6 +1218,213 @@ paths:
           $ref: '#/components/responses/BookingForbidden'
         '404':
           $ref: '#/components/responses/BookingNotFound'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/{id}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    post:
+      tags: [Bookings]
+      operationId: reportBookingReadiness
+      summary: Report readiness for a run attempt
+      description: Assigned agent only. Records that the required booking site loaded for one attempt during preparation for the current schedule and revision. Requires a normal agent cookie session and X-CSRF-Token. An identical retry reuses the attempt; a different attempt while one is live is rejected.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunAttemptRequest'
+      responses:
+        '200':
+          description: The live readiness attempt.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunReadinessResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+    delete:
+      tags: [Bookings]
+      operationId: releaseBookingReadiness
+      summary: Withdraw an unstarted attempt
+      description: Assigned agent only. Releases the live readiness and returns an unstarted booking to CREATED. Releasing the same attempt again is a no-op. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunAttemptRequest'
+      responses:
+        '204':
+          description: Readiness withdrawn.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    post:
+      tags: [Bookings]
+      operationId: claimBookingStart
+      summary: Claim the scheduled start
+      description: Assigned agent only. Only the live ready attempt may claim the start, and only at or after the booking's scheduled instant. Concurrent claims are serialized; a retry for the same attempt resolves to the current status. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunAttemptRequest'
+      responses:
+        '200':
+          description: The accepted start claim or its current status.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunStartResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/{id}/progress:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    post:
+      tags: [Bookings]
+      operationId: progressBookingRun
+      summary: Move the claimed run to BOOKING
+      description: Assigned agent only. Moves a started attempt to BOOKING before a permit result is accepted. A retry for the same attempt resolves to the current status. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunAttemptRequest'
+      responses:
+        '200':
+          description: The accepted progress state.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunProgressResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/BookingInvalid'
+
+  /api/v1/bookings/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/BookingID'
+    post:
+      tags: [Bookings]
+      operationId: reportBookingRun
+      summary: Report the claimed run outcome and logs
+      description: Assigned agent only. Commits the validated outcome and buffered step logs for the claimed attempt in one transaction. PERMIT requires all result fields and completes a real booking; FAILED stores logs without a result; TEST_COMPLETED completes an approved dry run without a result. Repeating the same attempt, report ID and payload returns the accepted outcome without duplicate logs or results. Requires X-CSRF-Token.
+      parameters:
+        - $ref: '#/components/parameters/BookingCSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunReportRequest'
+      responses:
+        '200':
+          description: The accepted report.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunReportResponse'
+        '400':
+          $ref: '#/components/responses/BookingMalformedBody'
+        '401':
+          $ref: '#/components/responses/BookingUnauthorized'
+        '403':
+          $ref: '#/components/responses/BookingForbidden'
+        '404':
+          $ref: '#/components/responses/BookingNotFound'
+        '409':
+          $ref: '#/components/responses/BookingConflict'
+        '415':
+          $ref: '#/components/responses/BookingUnsupportedMediaType'
         '422':
           $ref: '#/components/responses/BookingInvalid'
 
@@ -1440,7 +1647,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     BookingConflict:
-      description: Stale configuration revision, booking no longer editable, test limit reached, invalid test source, or a source that still has test bookings; these have distinct stable error codes.
+      description: Stale configuration revision, booking no longer editable, test limit reached, invalid test source, a source that still has test bookings, or a stale, early or conflicting run operation; these have distinct stable error codes.
       content:
         application/json:
           schema:
@@ -1964,7 +2171,7 @@ components:
           type: [string, 'null']
         status:
           type: string
-          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
+          enum: [CREATED, READY, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
         kind:
           type: string
           enum: [REAL, TEST]
@@ -2002,7 +2209,7 @@ components:
           type: [string, 'null']
         status:
           type: string
-          enum: [CREATED, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
+          enum: [CREATED, READY, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
         kind:
           type: string
           enum: [REAL, TEST]
@@ -2168,6 +2375,137 @@ components:
         next_cursor:
           type: [string, 'null']
           description: Opaque cursor for the next page, or null when there is no next page.
+    CompleteRunRequest:
+      type: object
+      additionalProperties: false
+      required: [redirect_url, permit_pdf_url, amount_paise]
+      properties:
+        redirect_url:
+          type: string
+          format: uri
+          description: Absolute HTTPS link from the approved provider; no session or payment secrets.
+        permit_pdf_url:
+          type: string
+          format: uri
+          description: Absolute HTTPS link from the approved provider; no session or payment secrets.
+        amount_paise:
+          type: integer
+          format: int64
+          minimum: 0
+    RunAttemptRequest:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, expected_revision]
+      properties:
+        attempt_id:
+          type: string
+          maxLength: 200
+          description: Client-generated identity of one run attempt on this booking.
+        expected_revision:
+          type: integer
+          minimum: 1
+          description: The booking revision the app prepared.
+    RunReadinessResponse:
+      type: object
+      required: [attempt_id, status, expires_at]
+      properties:
+        attempt_id:
+          type: string
+        status:
+          type: string
+          enum: [READY]
+        expires_at:
+          type: string
+          format: date-time
+          description: When the live readiness ends if the run has not started.
+    RunStartResponse:
+      type: object
+      required: [attempt_id, status, started_at]
+      properties:
+        attempt_id:
+          type: string
+        status:
+          type: string
+          enum: [READY, STARTED, BOOKING, FAILED, PERMIT, TEST_COMPLETED]
+          description: Current booking status after the claim.
+        started_at:
+          type: string
+          format: date-time
+    RunProgressResponse:
+      type: object
+      required: [attempt_id, status]
+      properties:
+        attempt_id:
+          type: string
+        status:
+          type: string
+          enum: [BOOKING]
+    RunReportRequest:
+      type: object
+      additionalProperties: false
+      required: [attempt_id, report_id, expected_revision, outcome, logs]
+      properties:
+        attempt_id:
+          type: string
+          maxLength: 200
+        report_id:
+          type: string
+          maxLength: 200
+          description: Stable identity of this report; a retry with the same payload returns the accepted outcome.
+        expected_revision:
+          type: integer
+          minimum: 1
+        outcome:
+          type: string
+          enum: [PERMIT, FAILED, TEST_COMPLETED]
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/CompleteRunRequest'
+            - type: 'null'
+          description: Required for PERMIT and omitted for FAILED or TEST_COMPLETED.
+        logs:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/RunReportLog'
+    RunReportLog:
+      type: object
+      additionalProperties: false
+      required: [event_id, phase, step, outcome, duration_ms]
+      properties:
+        event_id:
+          type: string
+          maxLength: 200
+          description: Producer event key, unique per booking.
+        phase:
+          type: string
+          maxLength: 100
+        step:
+          type: string
+          maxLength: 100
+        outcome:
+          type: string
+          maxLength: 1000
+        duration_ms:
+          type: integer
+          format: int64
+          minimum: 0
+    RunReportResponse:
+      type: object
+      required: [attempt_id, report_id, status, result]
+      properties:
+        attempt_id:
+          type: string
+        report_id:
+          type: string
+        status:
+          type: string
+          enum: [PERMIT, FAILED, TEST_COMPLETED]
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/BookingResult'
+            - type: 'null'
+          description: Present only for PERMIT.
     BookingRunLog:
       type: object
       required: [id, event_id, phase, step, outcome, duration_ms, created_at]

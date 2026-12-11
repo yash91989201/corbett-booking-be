@@ -113,7 +113,15 @@
 			notifySuccess('Booking deleted', `${booking?.name ?? 'The booking'} is gone.`);
 			await goto('/console/bookings');
 		},
-		onError: (cause) => report(cause, 'Booking could not be deleted')
+		onError: async (cause) => {
+			if (cause instanceof ApiError && cause.status === 409) {
+				deleteOpen = false;
+				await detail.refetch();
+				notifyError('The booking changed', cause.message);
+				return;
+			}
+			report(cause, 'Booking could not be deleted');
+		}
 	}));
 
 	const busy = $derived(reassign.isPending || remove.isPending);
