@@ -3,8 +3,10 @@
 	import { goto } from '$app/navigation';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import UserPlusIcon from '@lucide/svelte/icons/user-plus';
 	import { api, ApiError } from '#lib/api.js';
+	import { formatIndiaDayTime } from '#lib/format.js';
 	import { notifyError, notifyFailure, notifySuccess } from '#lib/notify.js';
 	import { bookingQueryKey, bookingsQueryKey } from '#lib/query.js';
 	import { session } from '#lib/session.svelte.js';
@@ -23,10 +25,12 @@
 	import BookingKindBadge from '#lib/components/bookings/booking-kind-badge.svelte';
 	import PassengerIdentity from '#lib/components/bookings/passenger-identity.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 
 	let {
@@ -61,6 +65,7 @@
 
 	const booking = $derived(detail.data?.booking ?? null);
 	const editable = $derived(booking?.status === 'CREATED');
+	const editHref = $derived(`/console/bookings/${encodeURIComponent(id)}/edit`);
 	const agentList = $derived(agents.data?.items ?? []);
 	const agentName = $derived(
 		booking?.agent_id
@@ -69,9 +74,27 @@
 	);
 
 	let tab = $state('detail');
+	const manageActions = [
+		{ key: 'edit', label: 'Edit booking', icon: PencilIcon },
+		{ key: 'reassign', label: 'Reassign agent', icon: UserPlusIcon }
+	] as const;
+	const deleteAction = { key: 'delete', label: 'Delete booking', icon: Trash2Icon } as const;
+	type ActionKey = (typeof manageActions)[number]['key'] | typeof deleteAction.key;
+	let action = $state<ActionKey>('edit');
 	let reassignOpen = $state(false);
 	let targetAgentId = $state('');
 	let deleteOpen = $state(false);
+
+	function initials(name: string | null): string {
+		return (
+			(name ?? '')
+				.trim()
+				.split(/\s+/)
+				.slice(0, 2)
+				.map((part) => part.charAt(0).toUpperCase())
+				.join('') || '?'
+		);
+	}
 
 	const reassign = createMutation(() => ({
 		mutationFn: async (agentId: string) => {
@@ -173,6 +196,29 @@
 	{/if}
 {/snippet}
 
+{#snippet actionItem(
+	item: { key: ActionKey; label: string; icon: typeof PencilIcon },
+	destructive = false
+)}
+	{@const Icon = item.icon}
+	<button
+		type="button"
+		onclick={() => (action = item.key)}
+		aria-current={action === item.key ? 'page' : undefined}
+		class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 {action ===
+		item.key
+			? 'bg-accent font-medium text-accent-foreground'
+			: 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'} {destructive
+			? action === item.key
+				? 'text-destructive'
+				: 'hover:text-destructive'
+			: ''}"
+	>
+		<Icon class="size-4 shrink-0" aria-hidden="true" />
+		<span class="min-w-0 truncate">{item.label}</span>
+	</button>
+{/snippet}
+
 {#if detail.isPending}
 	<p class="text-sm text-muted-foreground">Loading…</p>
 {:else if detail.isError || !booking}
@@ -192,7 +238,7 @@
 		</div>
 	</div>
 {:else}
-	<div aria-busy={busy} class="space-y-6">
+	<div aria-busy={busy} class="mx-auto w-full max-w-5xl space-y-6">
 		<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
 			<div class="min-w-0 flex-1">
 				<div class="flex flex-wrap items-center gap-3">
@@ -206,32 +252,6 @@
 					<span class="tabular-nums">Revision {booking.config_revision}</span>
 				</p>
 			</div>
-			{#if editable}
-				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={() => goto(`/console/bookings/${encodeURIComponent(booking.id)}/edit`)}
-						disabled={busy}
-					>
-						<PencilIcon />
-						Edit
-					</Button>
-					<Button variant="outline" size="sm" onclick={askReassign} disabled={busy}>
-						<UserPlusIcon />
-						Reassign
-					</Button>
-					<Button
-						variant="destructive"
-						size="sm"
-						onclick={() => (deleteOpen = true)}
-						disabled={busy}
-					>
-						<Trash2Icon />
-						Delete
-					</Button>
-				</div>
-			{/if}
 		</div>
 
 		<Tabs.Root bind:value={tab}>
@@ -239,11 +259,19 @@
 				<Tabs.Trigger value="detail">Detail</Tabs.Trigger>
 				<Tabs.Trigger value="history">Change history</Tabs.Trigger>
 				<Tabs.Trigger value="logs">Run logs</Tabs.Trigger>
+				{#if editable}
+					<Tabs.Trigger value="actions">Actions</Tabs.Trigger>
+				{/if}
 			</Tabs.List>
 		</Tabs.Root>
 
 		{#if tab === 'detail'}
-			<BookingOverview {booking} {agentName} {passengerActions} />
+			<BookingOverview
+				{booking}
+				{agentName}
+				editHref={editable ? editHref : null}
+				{passengerActions}
+			/>
 			{#if booking.result}
 				<div class="mt-4">
 					<BookingResult result={booking.result} />
@@ -259,6 +287,129 @@
 					<BookingHistory bookingId={booking.id} />
 				</Card.Content>
 			</Card.Root>
+		{:else if tab === 'actions' && editable}
+			<div class="overflow-hidden rounded-2xl border border-border/70">
+				<div class="grid md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
+					<nav
+						aria-label="Booking actions"
+						class="border-b border-border/70 bg-muted/20 p-2 md:border-r md:border-b-0"
+					>
+						<p
+							class="px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+						>
+							Manage
+						</p>
+						{#each manageActions as item (item.key)}
+							{@render actionItem(item)}
+						{/each}
+						<Separator class="my-2 bg-border/70" />
+						<p
+							class="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+						>
+							Danger zone
+						</p>
+						{@render actionItem(deleteAction, true)}
+					</nav>
+
+					<section class="min-w-0 px-5 py-5 sm:px-6">
+						{#if action === 'edit'}
+							<div class="flex items-start gap-3">
+								<span
+									class="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted/40"
+								>
+									<PencilIcon class="size-4" aria-hidden="true" />
+								</span>
+								<div class="min-w-0">
+									<h3 class="text-base font-semibold">Edit booking</h3>
+									<p class="mt-1 max-w-[60ch] text-sm text-muted-foreground">
+										Change the reservation, stay, passenger roster and automation
+										settings in one pass.
+									</p>
+								</div>
+							</div>
+							<div class="mt-4 flex flex-wrap gap-1.5">
+								{#each ['Reservation', 'Stay', 'Passengers', 'Settings'] as label (label)}
+									<Badge variant="outline">{label}</Badge>
+								{/each}
+							</div>
+							<p class="mt-3 text-xs text-muted-foreground tabular-nums">
+								Last saved {formatIndiaDayTime(booking.updated_at)} · Revision
+								{booking.config_revision}
+							</p>
+							<Button class="mt-5" onclick={() => goto(editHref)} disabled={busy}>
+								<PencilIcon />
+								Edit booking
+							</Button>
+						{:else if action === 'reassign'}
+							<div class="flex items-start gap-3">
+								<span
+									class="grid size-9 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted/40"
+								>
+									<UserPlusIcon class="size-4" aria-hidden="true" />
+								</span>
+								<div class="min-w-0">
+									<h3 class="text-base font-semibold">Reassign agent</h3>
+									<p class="mt-1 max-w-[60ch] text-sm text-muted-foreground">
+										Move this booking to another agent. Everything else stays as it
+										is.
+									</p>
+								</div>
+							</div>
+							<div
+								class="mt-4 flex items-center gap-3 rounded-lg border border-border/70 bg-muted/20 p-3"
+							>
+								<span
+									class="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold tracking-wide text-secondary-foreground uppercase"
+								>
+									{initials(agentName)}
+								</span>
+								<div class="min-w-0">
+									<p class="truncate text-sm font-medium">
+										{agentName || 'Unassigned'}
+									</p>
+									<p class="text-xs text-muted-foreground">Current agent</p>
+								</div>
+							</div>
+							<Button class="mt-5" onclick={askReassign} disabled={busy}>
+								<UserPlusIcon />
+								Reassign booking
+							</Button>
+						{:else}
+							<div class="flex items-start gap-3">
+								<span
+									class="grid size-9 shrink-0 place-items-center rounded-lg border border-destructive/30 bg-destructive/10 text-destructive"
+								>
+									<Trash2Icon class="size-4" aria-hidden="true" />
+								</span>
+								<div class="min-w-0">
+									<h3 class="text-base font-semibold">Delete booking</h3>
+									<p class="mt-1 max-w-[60ch] text-sm text-muted-foreground">
+										Remove this booking and everything attached to it.
+									</p>
+								</div>
+							</div>
+							<div
+								class="mt-4 flex gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+							>
+								<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+								<p>
+									The passenger roster, documents, run logs and change history are
+									deleted too. This cannot be undone.
+								</p>
+							</div>
+							<Button
+								variant="destructive"
+								class="mt-5"
+								onclick={() => (deleteOpen = true)}
+								disabled={busy}
+							>
+								<Trash2Icon />
+								Delete booking
+							</Button>
+						{/if}
+					</section>
+				</div>
+			</div>
 		{:else}
 			<Card.Root>
 				<Card.Header>

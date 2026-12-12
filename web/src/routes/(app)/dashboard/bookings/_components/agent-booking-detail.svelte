@@ -126,7 +126,7 @@
 	/>
 {/snippet}
 
-<div class="space-y-4">
+<div class="mx-auto w-full max-w-5xl space-y-4">
 	<div class="flex items-center gap-2">
 		<h1 class="min-w-0 break-words text-xl font-semibold">{booking.name}</h1>
 		<BookingKindBadge kind={booking.kind} />

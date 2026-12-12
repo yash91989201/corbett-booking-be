@@ -1,9 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import HistoryIcon from '@lucide/svelte/icons/history';
 	import { api, ApiError } from '#lib/api.js';
+	import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Trace from '#lib/components/ui/trace/index.js';
 	import { formatIndiaDayTime } from '#lib/format.js';
-	import type { BookingChangeEvent, BookingChangeList } from '#lib/types.js';
+	import type { BookingChangeEvent, BookingChangeField, BookingChangeList } from '#lib/types.js';
 
 	let { bookingId }: { bookingId: string } = $props();
 
@@ -11,6 +15,17 @@
 	let cursor = $state<string | null>(null);
 	let loading = $state(false);
 	let error = $state('');
+
+	const operationVariants: Record<BookingChangeField['operation'], BadgeVariant> = {
+		create: 'default',
+		update: 'secondary',
+		delete: 'destructive',
+		clear: 'outline'
+	};
+
+	function roleLabel(event: BookingChangeEvent): string {
+		return `${event.actor_role.replaceAll('_', ' ')} edit`;
+	}
 
 	async function load(more = false) {
 		if (loading) {
@@ -45,37 +60,54 @@
 			<Button variant="outline" size="sm" onclick={() => load(items.length > 0)}>Retry</Button>
 		</div>
 	{:else if !loading && items.length === 0}
-		<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-			No staff edits recorded yet.
-		</p>
+		<Empty.Root class="border">
+			<Empty.Header>
+				<Empty.Media variant="icon">
+					<HistoryIcon />
+				</Empty.Media>
+				<Empty.Title>No staff edits yet</Empty.Title>
+				<Empty.Description>
+					Edits to this booking appear here with the fields that changed.
+				</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/if}
 
 	{#if items.length > 0}
-		<ol class="space-y-3">
+		<Trace.Root aria-label="Staff edits">
 			{#each items as event (event.id)}
-				<li class="rounded-lg border p-4">
-					<div class="flex flex-wrap items-baseline justify-between gap-2">
-						<span class="text-sm font-medium">{event.actor_role} edit</span>
-						<time class="text-xs text-muted-foreground"
-							>{formatIndiaDayTime(event.occurred_at)}</time
-						>
-					</div>
-					<ul class="mt-2 space-y-1">
-						{#each event.changes as change, index (index)}
-							<li class="text-sm text-muted-foreground">
-								<span class="font-mono text-xs text-foreground">{change.field}</span>
-								<span>{change.operation}</span>
-								{#if change.old_name !== undefined || change.new_name !== undefined}
-									<span>
-										{change.old_name ?? '—'} → {change.new_name ?? '—'}
-									</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</li>
+				<Trace.Collapsible>
+					<Trace.CollapsibleTrigger class="w-full flex-wrap">
+						<Trace.Title class="flex-1 capitalize">{roleLabel(event)}</Trace.Title>
+						<Trace.Description>
+							{event.changes.length}
+							{event.changes.length === 1 ? 'field' : 'fields'}
+						</Trace.Description>
+						<Trace.Description>{formatIndiaDayTime(event.occurred_at)}</Trace.Description>
+					</Trace.CollapsibleTrigger>
+					<Trace.CollapsibleContent>
+						<dl class="grid gap-2">
+							{#each event.changes as change, index (index)}
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<dt class="font-mono text-xs text-foreground">{change.field}</dt>
+									<Badge
+										variant={operationVariants[change.operation]}
+										class="h-5 px-1.5 text-[10px] capitalize"
+									>
+										{change.operation}
+									</Badge>
+									{#if change.old_name !== undefined || change.new_name !== undefined}
+										<dd class="text-xs">
+											{change.old_name ?? '—'} → {change.new_name ?? '—'}
+										</dd>
+									{/if}
+								</div>
+							{/each}
+						</dl>
+					</Trace.CollapsibleContent>
+				</Trace.Collapsible>
 			{/each}
-		</ol>
+		</Trace.Root>
 	{/if}
 
 	{#if cursor}

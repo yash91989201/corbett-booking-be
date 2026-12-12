@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import { api, ApiError } from '#lib/api.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Trace from '#lib/components/ui/trace/index.js';
 	import { formatIndiaDayTime } from '#lib/format.js';
 	import type { BookingRunLog, BookingRunLogList } from '#lib/types.js';
 
@@ -44,27 +48,35 @@
 			<Button variant="outline" size="sm" onclick={() => load(items.length > 0)}>Retry</Button>
 		</div>
 	{:else if !loading && items.length === 0}
-		<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-			No automation steps recorded yet.
-		</p>
+		<Empty.Root class="border">
+			<Empty.Header>
+				<Empty.Media variant="icon">
+					<ScrollTextIcon />
+				</Empty.Media>
+				<Empty.Title>No automation steps yet</Empty.Title>
+				<Empty.Description>
+					Each automation step appears here with its outcome and timing.
+				</Empty.Description>
+			</Empty.Header>
+		</Empty.Root>
 	{/if}
 
 	{#if items.length > 0}
-		<ol class="space-y-2">
+		<Trace.Root aria-label="Automation steps">
 			{#each items as entry (entry.id)}
-				<li class="rounded-lg border p-3 text-sm">
-					<div class="flex flex-wrap items-baseline justify-between gap-2">
-						<span class="font-medium">{entry.phase} · {entry.step}</span>
-						<time class="text-xs text-muted-foreground"
-							>{formatIndiaDayTime(entry.created_at)}</time
-						>
-					</div>
-					<p class="mt-1 text-muted-foreground">
-						{entry.outcome} · {entry.duration_ms} ms · {entry.event_id}
-					</p>
-				</li>
+				<Trace.Line
+					class="w-full flex-wrap rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
+				>
+					<Trace.Title class="flex-1">{entry.phase} · {entry.step}</Trace.Title>
+					<Badge variant="outline" class="h-5 px-1.5 text-[10px]">{entry.outcome}</Badge>
+					<Trace.Description class="tabular-nums">{entry.duration_ms} ms</Trace.Description>
+					<Trace.Description>{formatIndiaDayTime(entry.created_at)}</Trace.Description>
+					<Trace.Description class="w-full font-mono text-[11px] break-all">
+						{entry.event_id}
+					</Trace.Description>
+				</Trace.Line>
 			{/each}
-		</ol>
+		</Trace.Root>
 	{/if}
 
 	{#if cursor}
