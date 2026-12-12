@@ -52,14 +52,12 @@
 	} from '#lib/booking.js';
 	import { documentFileError, idValueFieldError } from '#lib/schema/passenger.js';
 	import { formatFileSize } from '#lib/format.js';
-	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ImagePlusIcon from '@lucide/svelte/icons/image-plus';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import * as Attachment from '#lib/components/ui/attachment/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { FormCombobox } from '#lib/components/ui/form/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -76,6 +74,7 @@
 		childrenFull = false,
 		requireIdValue = false,
 		requireDocuments = false,
+		existingDocuments = null,
 		onclearerror,
 		onfileerror
 	}: {
@@ -87,6 +86,7 @@
 		childrenFull?: boolean;
 		requireIdValue?: boolean;
 		requireDocuments?: boolean;
+		existingDocuments?: { front: string | null; back: string | null } | null;
 		onclearerror?: (field: string) => void;
 		onfileerror?: (field: string, message: string) => void;
 	} = $props();
@@ -194,16 +194,6 @@
 		onclearerror?.(`${prefix}.documents.${side}`);
 	}
 
-	let previewOpen = $state(false);
-	let previewSide = $state<PassengerDocumentSide>('front');
-	const previewUrl = $derived(previewSide === 'front' ? frontPreview : backPreview);
-	const previewLabel = $derived(previewSide === 'front' ? 'Front' : 'Back');
-
-	function showPreview(side: PassengerDocumentSide): void {
-		previewSide = side;
-		previewOpen = true;
-	}
-
 	$effect(() => {
 		const file = row.front;
 		if (!file) {
@@ -251,26 +241,27 @@
 
 {#snippet documentField(side: PassengerDocumentSide, label: string)}
 	{@const file = row[side]}
-	{@const preview = side === 'front' ? frontPreview : backPreview}
+	{@const stored = existingDocuments?.[side] ?? null}
+	{@const preview = file ? (side === 'front' ? frontPreview : backPreview) : stored}
 	{@const input = side === 'front' ? frontInput : backInput}
 	{@const message = documentErrors[side] ?? errorFor(`documents.${side}`)}
 	{@const errorId = `passenger-${index}-documents-${side}-error`}
 	<div class="min-w-0">
 		<Attachment.Root
 			variant="card"
-			state={message ? 'error' : file ? 'done' : 'idle'}
+			state={message ? 'error' : preview ? 'done' : 'idle'}
 			class={disabled ? 'opacity-60' : ''}
 		>
 			<Attachment.Trigger
 				name={`${prefix}.documents.${side}`}
 				disabled={disabled}
-				aria-label={`${file ? 'Replace' : 'Choose'} ${label.toLowerCase()} image`}
+				aria-label={`${preview ? 'Replace' : 'Choose'} ${label.toLowerCase()} image`}
 				aria-invalid={message ? 'true' : undefined}
 				aria-describedby={message ? errorId : undefined}
 				onclick={() => input?.click()}
 			/>
 			<Attachment.Media variant="id">
-				{#if file && preview}
+				{#if preview}
 					<img src={preview} alt="" />
 				{:else}
 					<ImagePlusIcon />
@@ -283,21 +274,15 @@
 						<Attachment.Description>
 							{file
 								? `${label} · ${formatFileSize(file.size)}`
-								: requireDocuments
-									? 'Required'
-									: 'No image selected'}
+								: stored
+									? 'Current image · saved'
+									: requireDocuments
+										? 'Required'
+										: 'No image selected'}
 						</Attachment.Description>
 					</div>
-					{#if file}
+					{#if preview}
 						<Attachment.Actions class="gap-1">
-							<Attachment.Action
-								aria-label={`View ${label.toLowerCase()} image`}
-								title="View image"
-								disabled={disabled}
-								onclick={() => showPreview(side)}
-							>
-								<EyeIcon />
-							</Attachment.Action>
 							<Attachment.Action
 								aria-label={`Replace ${label.toLowerCase()} image`}
 								title="Replace image"
@@ -306,14 +291,16 @@
 							>
 								<RefreshCwIcon />
 							</Attachment.Action>
-							<Attachment.Action
-								aria-label={`Delete ${label.toLowerCase()} image`}
-								title="Delete image"
-								disabled={disabled}
-								onclick={() => removeDocument(side)}
-							>
-								<Trash2Icon />
-							</Attachment.Action>
+							{#if file}
+								<Attachment.Action
+									aria-label={`Delete ${label.toLowerCase()} image`}
+									title="Delete image"
+									disabled={disabled}
+									onclick={() => removeDocument(side)}
+								>
+									<Trash2Icon />
+								</Attachment.Action>
+							{/if}
 						</Attachment.Actions>
 					{/if}
 				</div>
@@ -667,22 +654,5 @@
 			aria-hidden="true"
 			onchange={(event) => chooseDocument(event, 'back')}
 		/>
-
-		<Dialog.Root bind:open={previewOpen}>
-			<Dialog.Content class="sm:max-w-2xl">
-				<Dialog.Header>
-					<Dialog.Title>
-						{previewLabel} image · {row.name.trim() || `PAX ${index + 1}`}
-					</Dialog.Title>
-				</Dialog.Header>
-				{#if previewUrl}
-					<img
-						src={previewUrl}
-						alt={`${previewLabel} identity image`}
-						class="max-h-[70vh] w-full rounded-lg border object-contain"
-					/>
-				{/if}
-			</Dialog.Content>
-		</Dialog.Root>
 	</div>
 </div>

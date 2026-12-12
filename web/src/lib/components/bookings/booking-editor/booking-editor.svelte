@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getLocalTimeZone, today } from "@internationalized/date";
   import { onMount, tick, untrack } from "svelte";
-  import { ApiError } from "#lib/api.js";
+  import { api, ApiError } from "#lib/api.js";
   import {
     createBookingSchemas,
     normalizeBookingApiFieldErrors,
@@ -39,7 +39,6 @@
   import ArrowRightIcon from "@lucide/svelte/icons/arrow-right";
   import BedDoubleIcon from "@lucide/svelte/icons/bed-double";
   import CalendarDaysIcon from "@lucide/svelte/icons/calendar-days";
-  import EyeIcon from "@lucide/svelte/icons/eye";
   import CheckIcon from "@lucide/svelte/icons/check";
   import InfoIcon from "@lucide/svelte/icons/info";
   import LoaderCircleIcon from "@lucide/svelte/icons/loader-circle";
@@ -52,7 +51,6 @@
   import UsersIcon from "@lucide/svelte/icons/users";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { ButtonGroup } from "#lib/components/ui/button-group/index.js";
@@ -887,37 +885,83 @@
   let stepHeading = $state<HTMLHeadingElement | null>(null);
   let stepPanel = $state<HTMLElement | null>(null);
 
-  // Review thumbnails are object URLs for the selected files.
+  // Review thumbnails are object URLs for the selected files or stored images.
   let reviewPreviews = $state<{ front: string | null; back: string | null }[]>(
     [],
   );
-  let reviewImageOpen = $state(false);
-  let reviewImageSrc = $state<string | null>(null);
-  let reviewImageTitle = $state("");
+  let storedDocuments = $state<
+    Record<string, { front: string | null; back: string | null }>
+  >({});
 
+  // Edit keeps the stored identity images visible until a replacement is chosen.
   $effect(() => {
-    if (currentStep !== 4 || mode !== "create") {
-      reviewPreviews = [];
-      return;
-    }
-    const urls = passengers.map((row) => ({
-      front: row.front ? URL.createObjectURL(row.front) : null,
-      back: row.back ? URL.createObjectURL(row.back) : null,
-    }));
-    reviewPreviews = urls;
-    return () => {
-      for (const url of urls) {
-        if (url.front) URL.revokeObjectURL(url.front);
-        if (url.back) URL.revokeObjectURL(url.back);
+    if (mode !== "edit" || !initial) return;
+    const bookingId = initial.id;
+    const controller = new AbortController();
+    const urls: string[] = [];
+    void (async () => {
+      const entries = await Promise.all(
+        initial.passengers.map(async (passenger) => {
+          const load = async (side: "front" | "back") => {
+            if (!passenger.documents[side]) return null;
+            try {
+              const blob = await api.getBlob(
+                `/api/v1/bookings/${encodeURIComponent(bookingId)}/passengers/${encodeURIComponent(passenger.id)}/documents/${side.toUpperCase()}`,
+                { signal: controller.signal },
+              );
+              if (controller.signal.aborted) return null;
+              const url = URL.createObjectURL(blob);
+              urls.push(url);
+              return url;
+            } catch {
+              return null;
+            }
+          };
+          return [
+            passenger.id,
+            { front: await load("front"), back: await load("back") },
+          ] as const;
+        }),
+      );
+      if (!controller.signal.aborted) {
+        storedDocuments = Object.fromEntries(entries);
       }
+    })();
+    return () => {
+      controller.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+      storedDocuments = {};
     };
   });
 
-  function showReviewImage(src: string | null, title: string): void {
-    if (!src) return;
-    reviewImageSrc = src;
-    reviewImageTitle = title;
-    reviewImageOpen = true;
+  $effect(() => {
+    if (currentStep !== 4) {
+      reviewPreviews = [];
+      return;
+    }
+    const created: string[] = [];
+    const preview = (file: File | null, stored: string | null) => {
+      if (!file) return stored;
+      const url = URL.createObjectURL(file);
+      created.push(url);
+      return url;
+    };
+    reviewPreviews = passengers.map((row) => {
+      const stored = row.id ? storedDocuments[row.id] : undefined;
+      return {
+        front: preview(row.front, stored?.front ?? null),
+        back: preview(row.back, stored?.back ?? null),
+      };
+    });
+    return () => {
+      for (const url of created) URL.revokeObjectURL(url);
+    };
+  });
+
+  function storedDocumentsFor(
+    row: PassengerRow | undefined,
+  ): { front: string | null; back: string | null } | null {
+    return row?.id ? (storedDocuments[row.id] ?? null) : null;
   }
 
   const stepGate = $derived([
@@ -1381,11 +1425,17 @@
     if (submitting) {
       return;
     }
-    // Enter on an earlier step continues the wizard; only Review saves.
-    if (currentStep !== steps.length - 1) {
+    // The save button writes from any step; Enter and Continue move the wizard.
+    const saveRequested =
+      (event.submitter as HTMLElement | null)?.dataset.action === "save";
+    if (currentStep !== steps.length - 1 && !saveRequested) {
       await continueStep();
       return;
     }
+    await saveBooking();
+  }
+
+  async function saveBooking(): Promise<void> {
     formError = null;
     conflict = null;
     const errors = validateAll();
@@ -1998,6 +2048,9 @@
                       childrenFull={paxCounts.children >= 4}
                       requireIdValue={mode === "create"}
                       requireDocuments={mode === "create"}
+                      existingDocuments={storedDocumentsFor(
+                        passengers[currentPassenger],
+                      )}
                       onclearerror={clearErrorAt}
                       onfileerror={setErrorAt}
                     />
@@ -2656,61 +2709,38 @@
                               </dd>
                             </div>
                           </dl>
-                          {#if mode === "create"}
-                            <div class="grid grid-cols-2 gap-3">
-                              {#each [{ side: "front", label: "Front" }, { side: "back", label: "Back" }] as image (image.side)}
-                                {@const url =
-                                  image.side === "front"
-                                    ? preview?.front
-                                    : preview?.back}
-                                <figure class="min-w-0">
-                                  {#if url}
-                                    <button
-                                      type="button"
-                                      class="group relative block w-full overflow-hidden rounded-lg border border-border/60 bg-background outline-none transition-colors hover:border-border focus-visible:ring-2 focus-visible:ring-ring/40"
-                                      onclick={() =>
-                                        showReviewImage(
-                                          url,
-                                          `${image.label} image · ${passenger.name.trim() || `Passenger ${index + 1}`}`,
-                                        )}
-                                      aria-label={`View ${image.label.toLowerCase()} image for ${passenger.name.trim() || `passenger ${index + 1}`}`}
-                                    >
-                                      <img
-                                        src={url}
-                                        alt={`${image.label} identity image`}
-                                        class="aspect-[1.6/1] w-full object-contain"
-                                      />
-                                      <span
-                                        class="pointer-events-none absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-background/85 text-foreground shadow-sm backdrop-blur-sm"
-                                      >
-                                        <EyeIcon
-                                          class="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                      </span>
-                                      <span
-                                        class="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-background/90 via-background/50 to-transparent px-2 pt-8 pb-1.5 text-[11px] font-medium opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                                      >
-                                        <span>{image.label}</span>
-                                        <span>View</span>
-                                      </span>
-                                    </button>
-                                  {:else}
-                                    <div
-                                      class="grid aspect-[1.6/1] place-items-center rounded-lg border border-dashed border-border/70 text-xs text-muted-foreground"
-                                    >
-                                      {image.label} missing
-                                    </div>
-                                  {/if}
-                                  <figcaption
-                                    class="mt-1.5 text-[11px] text-muted-foreground"
+                          <div class="grid grid-cols-2 gap-3">
+                            {#each [{ side: "front", label: "Front" }, { side: "back", label: "Back" }] as image (image.side)}
+                              {@const url =
+                                image.side === "front"
+                                  ? preview?.front
+                                  : preview?.back}
+                              <figure class="min-w-0">
+                                {#if url}
+                                  <div
+                                    class="overflow-hidden rounded-lg border border-border/60 bg-background"
                                   >
-                                    {image.label} image
-                                  </figcaption>
-                                </figure>
+                                    <img
+                                      src={url}
+                                      alt={`${image.label} identity image`}
+                                      class="aspect-[1.6/1] w-full object-contain"
+                                    />
+                                  </div>
+                                {:else}
+                                  <div
+                                    class="grid aspect-[1.6/1] place-items-center rounded-lg border border-dashed border-border/70 text-xs text-muted-foreground"
+                                  >
+                                    {image.label} missing
+                                  </div>
+                                {/if}
+                                <figcaption
+                                  class="mt-1.5 text-[11px] text-muted-foreground"
+                                >
+                                  {image.label} image
+                                </figcaption>
+                              </figure>
                               {/each}
                             </div>
-                          {/if}
                         </div>
                       </article>
                     {/each}
@@ -2832,21 +2862,6 @@
                 </div>
               </section>
             </div>
-
-            <Dialog.Root bind:open={reviewImageOpen}>
-              <Dialog.Content class="sm:max-w-3xl">
-                <Dialog.Header>
-                  <Dialog.Title>{reviewImageTitle}</Dialog.Title>
-                </Dialog.Header>
-                {#if reviewImageSrc}
-                  <img
-                    src={reviewImageSrc}
-                    alt={reviewImageTitle}
-                    class="max-h-[70vh] w-full rounded-lg border object-contain"
-                  />
-                {/if}
-              </Dialog.Content>
-            </Dialog.Root>
           {/if}
         </div>
       </div>
@@ -3002,100 +3017,102 @@
               {/if}
             </ButtonGroup>
           {/if}
-          <ButtonGroup aria-label="Step navigation">
-            {#if currentStep > 0}
-              <Tooltip.Provider delayDuration={100}>
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-label="Back"
-                        onclick={backStep}
-                        disabled={submitting}
-                      >
-                        <ArrowLeftIcon class="size-4" aria-hidden="true" />
-                      </Button>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content>Back</Tooltip.Content>
-                </Tooltip.Root>
-              </Tooltip.Provider>
-            {/if}
-            {#if currentStep === steps.length - 1}
-              <Tooltip.Provider delayDuration={100}>
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        type="submit"
-                        size="icon"
-                        disabled={submitting}
-                        aria-label={submitting
-                          ? "Saving booking"
-                          : mode === "create"
-                            ? "Create booking"
-                            : "Save changes"}
-                      >
-                        {#if submitting}
-                          <LoaderCircleIcon
-                            class="size-4 animate-spin"
-                            aria-hidden="true"
-                          />
-                        {:else if mode === "create"}
-                          <CheckIcon class="size-4" aria-hidden="true" />
-                        {:else}
-                          <SaveIcon class="size-4" aria-hidden="true" />
-                        {/if}
-                      </Button>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content>
-                    {submitting
+          {#if currentStep < steps.length - 1 || mode === "edit"}
+            <ButtonGroup aria-label="Step navigation">
+              {#if currentStep > 0}
+                <Tooltip.Provider delayDuration={100}>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <Button
+                          {...props}
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          aria-label="Back"
+                          onclick={backStep}
+                          disabled={submitting}
+                        >
+                          <ArrowLeftIcon class="size-4" aria-hidden="true" />
+                        </Button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>Back</Tooltip.Content>
+                  </Tooltip.Root>
+                </Tooltip.Provider>
+              {/if}
+              {#if currentStep < steps.length - 1}
+                <Tooltip.Provider delayDuration={100}>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger>
+                      {#snippet child({ props })}
+                        <Button
+                          {...props}
+                          type="submit"
+                          size="icon"
+                          disabled={submitting || !canLeaveStep}
+                          class={!canLeaveStep
+                            ? "bg-muted text-muted-foreground hover:bg-muted"
+                            : undefined}
+                          aria-label={!canLeaveStep
+                            ? "Fill the required fields in this step"
+                            : `Continue to ${steps[currentStep + 1].label}`}
+                          title={!canLeaveStep
+                            ? "Fill the required fields in this step"
+                            : undefined}
+                        >
+                          <ArrowRightIcon class="size-4" aria-hidden="true" />
+                        </Button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>
+                      {!canLeaveStep
+                        ? "Fill the required fields in this step"
+                        : `Continue to ${steps[currentStep + 1].label}`}
+                    </Tooltip.Content>
+                  </Tooltip.Root>
+                </Tooltip.Provider>
+              {/if}
+            </ButtonGroup>
+          {/if}
+          <Tooltip.Provider delayDuration={100}>
+            <Tooltip.Root>
+              <Tooltip.Trigger>
+                {#snippet child({ props })}
+                  <Button
+                    {...props}
+                    type="submit"
+                    size="icon"
+                    data-action="save"
+                    disabled={submitting}
+                    aria-label={submitting
                       ? "Saving booking"
                       : mode === "create"
                         ? "Create booking"
                         : "Save changes"}
-                  </Tooltip.Content>
-                </Tooltip.Root>
-              </Tooltip.Provider>
-            {:else}
-              <Tooltip.Provider delayDuration={100}>
-                <Tooltip.Root>
-                  <Tooltip.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        type="submit"
-                        size="icon"
-                        disabled={submitting || !canLeaveStep}
-                        class={!canLeaveStep
-                          ? "bg-muted text-muted-foreground hover:bg-muted"
-                          : undefined}
-                        aria-label={!canLeaveStep
-                          ? "Fill the required fields in this step"
-                          : `Continue to ${steps[currentStep + 1].label}`}
-                        title={!canLeaveStep
-                          ? "Fill the required fields in this step"
-                          : undefined}
-                      >
-                        <ArrowRightIcon class="size-4" aria-hidden="true" />
-                      </Button>
-                    {/snippet}
-                  </Tooltip.Trigger>
-                  <Tooltip.Content>
-                    {!canLeaveStep
-                      ? "Fill the required fields in this step"
-                      : `Continue to ${steps[currentStep + 1].label}`}
-                  </Tooltip.Content>
-                </Tooltip.Root>
-              </Tooltip.Provider>
-            {/if}
-          </ButtonGroup>
+                  >
+                    {#if submitting}
+                      <LoaderCircleIcon
+                        class="size-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    {:else if mode === "create"}
+                      <CheckIcon class="size-4" aria-hidden="true" />
+                    {:else}
+                      <SaveIcon class="size-4" aria-hidden="true" />
+                    {/if}
+                  </Button>
+                {/snippet}
+              </Tooltip.Trigger>
+              <Tooltip.Content>
+                {submitting
+                  ? "Saving booking"
+                  : mode === "create"
+                    ? "Create booking"
+                    : "Save changes"}
+              </Tooltip.Content>
+            </Tooltip.Root>
+          </Tooltip.Provider>
         </div>
       </div>
     </div>
