@@ -1,19 +1,15 @@
 <script lang="ts">
-	import MessageCircleQuestionMarkIcon from '@lucide/svelte/icons/message-circle-question-mark';
+	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import type { Snippet } from 'svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { logout } from '#lib/logout.js';
 	import type { Account } from '#lib/types.js';
 	import AppHeader from './app-header.svelte';
 	import SidebarIdentity from './sidebar-identity.svelte';
 	import SidebarNavigation from './sidebar-navigation.svelte';
 	import UserMenu from './user-menu.svelte';
 
-	let {
-		account,
-		supportEmail,
-		title,
-		children
-	}: { account: Account; supportEmail?: string; title: string; children: Snippet } = $props();
+	let { account, title, children }: { account: Account; title: string; children: Snippet } = $props();
 
 	let sidebarOpen = $state(false);
 </script>
@@ -40,23 +36,16 @@
 		</Sidebar.Content>
 		<Sidebar.Footer>
 			<Sidebar.Menu>
-				{#if supportEmail}
-					<Sidebar.MenuItem>
-						<Sidebar.MenuButton size="sm" tooltipContent="Support">
-							{#snippet child({ props })}
-								<a href="mailto:{supportEmail}" {...props}>
-									<MessageCircleQuestionMarkIcon class="size-4" />
-									<span>Support</span>
-								</a>
-							{/snippet}
-						</Sidebar.MenuButton>
-					</Sidebar.MenuItem>
-				{/if}
-			</Sidebar.Menu>
-			<Sidebar.Separator class="group-data-[collapsible=icon]:mx-0! group-data-[collapsible=icon]:w-8! group-data-[collapsible=icon]:self-start!" />
-			<Sidebar.Menu>
 				<Sidebar.MenuItem>
 					<UserMenu {account} />
+				</Sidebar.MenuItem>
+			</Sidebar.Menu>
+			<Sidebar.Menu>
+				<Sidebar.MenuItem>
+					<Sidebar.MenuButton tooltipContent="Log out" onclick={logout}>
+						<LogOutIcon class="size-4" />
+						<span>Log out</span>
+					</Sidebar.MenuButton>
 				</Sidebar.MenuItem>
 			</Sidebar.Menu>
 		</Sidebar.Footer>

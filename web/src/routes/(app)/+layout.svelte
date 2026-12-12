@@ -16,11 +16,7 @@
 </script>
 
 {#if session.account}
-	<AppShell
-		account={session.account}
-		supportEmail={session.meta?.support_email}
-		title={page.data.title ?? ''}
-	>
+	<AppShell account={session.account} title={page.data.title ?? ''}>
 		{@render children()}
 	</AppShell>
 {/if}
